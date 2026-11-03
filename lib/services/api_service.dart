@@ -11,7 +11,10 @@ class ApiService {
 
   factory ApiService() => instance;
 
-  // Adresse du backend
+  // ===========================================================
+  // CONFIGURATION
+  // ===========================================================
+
   static const String baseUrl = 'http://localhost:3000';
 
   static const Duration requestTimeout = Duration(seconds: 15);
@@ -34,95 +37,76 @@ class ApiService {
 
       final headers = <String, String>{
         'Content-Type': 'application/json',
-        if (authenticated &&
-            token != null &&
-            token.isNotEmpty)
+        'Accept': 'application/json',
+        if (authenticated && token != null && token.isNotEmpty)
           'Authorization': 'Bearer $token',
       };
 
       switch (method) {
         case 'GET':
-          return await http.get(
+          return http.get(
             uri,
             headers: headers,
           ).timeout(requestTimeout);
 
         case 'POST':
-          return await http.post(
+          return http.post(
             uri,
             headers: headers,
             body: jsonEncode(body),
           ).timeout(requestTimeout);
 
-        case 'PATCH':
-          return await http.patch(
+        case 'PUT':
+          return http.put(
             uri,
             headers: headers,
             body: jsonEncode(body),
           ).timeout(requestTimeout);
 
         case 'DELETE':
-          return await http.delete(
+          return http.delete(
             uri,
             headers: headers,
           ).timeout(requestTimeout);
 
         default:
-          throw Exception(
-            'Méthode HTTP non prise en charge : $method',
-          );
+          throw Exception('Méthode HTTP non prise en charge : $method');
       }
     }
 
     try {
-      print('\n========== REQUÊTE HTTP ==========');
-      print('URL : $uri');
-      print('MÉTHODE : $method');
-
       // Première requête
       var response = await sendRequest();
 
-      print('STATUS : ${response.statusCode}');
-      print('BODY : ${response.body}');
-
       // =======================================================
-      // GESTION AUTOMATIQUE DU 401
+      // GESTION DU TOKEN EXPIRÉ
       // =======================================================
 
-      if (response.statusCode == 401 &&
-          authenticated &&
-          retry) {
-        
-        print('Access token expiré. Renouvellement...');
+      if (response.statusCode == 401 && authenticated && retry) {
+        //print('Access token expiré. Tentative de renouvellement...');
 
         final refreshed = await refreshAccessToken();
 
         if (refreshed) {
-          print('Nouveau token enregistré.');
-
-          // Relancer la requête avec le nouveau token
-          response = await _request(
+          // Nouvelle requête avec le nouveau token
+          return await _request(
             method,
             endpoint,
             body: body,
             authenticated: authenticated,
             retry: false,
           );
-
-          return response;
-        } else {
-          print('Renouvellement impossible.');
-
-          await TokenStorage.clearTokens();
-
-          throw Exception(
-            'Session expirée. Veuillez vous reconnecter.',
-          );
         }
+
+        await TokenStorage.clearTokens();
+
+        throw Exception(
+          'Session expirée. Veuillez vous reconnecter.',
+        );
       }
 
       // =======================================================
-      // TRAITEMENT DE LA RÉPONSE
+      // TRAITEMENT DES RÉPONSES
       // =======================================================
 
       if (response.statusCode >= 200 &&
@@ -134,6 +118,7 @@ class ApiService {
         return jsonDecode(response.body);
       }
 
+      // Gestion des erreurs
       dynamic errorMessage = response.body;
 
       try {
@@ -160,21 +145,19 @@ class ApiService {
 
   Future<bool> refreshAccessToken() async {
     try {
-      final refreshToken =
-          await TokenStorage.getRefreshToken();
+      final refreshToken = await TokenStorage.getRefreshToken();
 
-      if (refreshToken == null ||
-          refreshToken.isEmpty) {
+      if (refreshToken == null || refreshToken.isEmpty) {
         return false;
       }
 
       print('Tentative de renouvellement du token...');
 
-      // Appel direct pour éviter une boucle avec _request()
       final response = await http.post(
         Uri.parse('$baseUrl/auths/refresh'),
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
           'Authorization': 'Bearer $refreshToken',
         },
       ).timeout(requestTimeout);
@@ -184,18 +167,15 @@ class ApiService {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
 
-        if (data is! Map ||
-            data['access_token'] is! String) {
+        if (data is! Map || data['access_token'] is! String) {
           return false;
         }
 
-        final newAccessToken =
-            data['access_token'] as String;
+        final newAccessToken = data['access_token'] as String;
 
-        final newRefreshToken =
-            data['refresh_token'] is String
-                ? data['refresh_token'] as String
-                : refreshToken;
+        final newRefreshToken = data['refresh_token'] is String
+            ? data['refresh_token'] as String
+            : refreshToken;
 
         await TokenStorage.saveTokens(
           accessToken: newAccessToken,
@@ -221,6 +201,18 @@ class ApiService {
   // UTILISATEURS
   // ===========================================================
 
+  // Récupérer l'utilisateur connecté
+
+  Future<dynamic> getCurrentUser() async {
+    return await _request(
+      'GET',
+      '/auths/profils',
+      authenticated: true,
+    );
+  }
+
+  // Inscription
+
   Future<dynamic> registerUser({
     required String nom,
     required String prenom,
@@ -242,6 +234,8 @@ class ApiService {
     );
   }
 
+  // Connexion
+
   Future<dynamic> loginUser({
     required String username,
     required String password,
@@ -257,20 +251,33 @@ class ApiService {
     );
   }
 
+  // Modifier le profil
+
+  Future<dynamic> updateUser({
+    required String nom,
+    required String prenom,
+    required String email,
+  }) async {
+    return _request(
+      'PUT',
+      '/auths/profils',
+      body: {
+        'nom': nom,
+        'prenom': prenom,
+        'email': email,
+      },
+    );
+  }
+
   // ===========================================================
-  // RÉCUPÉRER TOUTES LES TÂCHES
+  // TÂCHES
   // ===========================================================
 
   Future<List<Task>> getTasks() async {
-    final result = await _request(
-      'GET',
-      '/task',
-    );
+    final result = await _request('GET', '/task');
 
     if (result is! List) {
-      throw Exception(
-        'La réponse de GET /task doit être une liste.',
-      );
+      throw Exception('La réponse de GET /task doit être une liste.');
     }
 
     return result.map((item) {
@@ -280,34 +287,17 @@ class ApiService {
     }).toList();
   }
 
-  // ===========================================================
-  // RÉCUPÉRER UNE TÂCHE
-  // ===========================================================
-
   Future<Task?> getTaskById(int id) async {
-    final result = await _request(
-      'GET',
-      '/task/$id',
-    );
+    final result = await _request('GET', '/task/$id');
 
-    if (result == null) {
-      return null;
-    }
+    if (result == null) return null;
 
     if (result is! Map) {
-      throw Exception(
-        'Réponse invalide lors de la récupération de la tâche.',
-      );
+      throw Exception('Réponse invalide lors de la récupération de la tâche.');
     }
 
-    return _taskFromJson(
-      Map<String, dynamic>.from(result),
-    );
+    return _taskFromJson(Map<String, dynamic>.from(result));
   }
-
-  // ===========================================================
-  // CRÉER UNE TÂCHE
-  // ===========================================================
 
   Future<Task> createTask({
     required String title,
@@ -327,25 +317,15 @@ class ApiService {
     );
 
     if (result is! Map) {
-      throw Exception(
-        'Le serveur n’a pas renvoyé la tâche créée.',
-      );
+      throw Exception('Le serveur n’a pas renvoyé la tâche créée.');
     }
 
-    return _taskFromJson(
-      Map<String, dynamic>.from(result),
-    );
+    return _taskFromJson(Map<String, dynamic>.from(result));
   }
-
-  // ===========================================================
-  // MODIFIER UNE TÂCHE
-  // ===========================================================
 
   Future<Task?> updateTask(Task task) async {
     if (task.id == null) {
-      throw ArgumentError(
-        'Impossible de modifier une tâche sans identifiant.',
-      );
+      throw ArgumentError('Impossible de modifier une tâche sans identifiant.');
     }
 
     final result = await _request(
@@ -354,30 +334,17 @@ class ApiService {
       body: _taskBody(task),
     );
 
-    if (result == null) {
-      return null;
-    }
+    if (result == null) return null;
 
     if (result is! Map) {
-      throw Exception(
-        'Réponse invalide lors de la modification de la tâche.',
-      );
+      throw Exception('Réponse invalide lors de la modification de la tâche.');
     }
 
-    return _taskFromJson(
-      Map<String, dynamic>.from(result),
-    );
+    return _taskFromJson(Map<String, dynamic>.from(result));
   }
 
-  // ===========================================================
-  // SUPPRIMER UNE TÂCHE
-  // ===========================================================
-
   Future<dynamic> deleteTask(int id) async {
-    return _request(
-      'DELETE',
-      '/task/$id',
-    );
+    return _request('DELETE', '/task/$id');
   }
 
   // ===========================================================

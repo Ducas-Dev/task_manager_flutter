@@ -3,219 +3,508 @@ import 'package:flutter/material.dart';
 import 'package:task_manager/utils/colors.dart';
 import 'package:task_manager/utils/space.dart';
 import 'package:task_manager/utils/text_component.dart';
-import 'package:task_manager/services/user_session.dart';
 import 'package:task_manager/views/login_page.dart';
+import 'package:task_manager/viewmodel/user_viewmodel.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    // =========================================================
-    // UTILISATEUR CONNECTÉ
-    // =========================================================
+  State<ProfilePage> createState() => _ProfilePageState();
+}
 
-    final user = UserSession.currentUser;
+class _ProfilePageState extends State<ProfilePage> {
+  late final UserViewModel _viewModel;
 
-    final String name = user != null ? '${user.prenom} ${user.nom}' : 'Utilisateur';
+  @override
+  void initState() {
+    super.initState();
 
-    final String email = user?.email ?? 'Email non disponible';
+    _viewModel = UserViewModel();
 
+    // RÉCUPÉRER LE PROFIL DEPUIS L'API
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _viewModel.loadProfile();
+    });
+  }
 
-    return Scaffold(
-      backgroundColor: bgColor,
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
+  }
 
-      // =========================================================
-      // APP BAR
-      // =========================================================
+  // ===========================================================
+  // MODIFIER LE PROFIL
+  // ===========================================================
 
-      appBar: AppBar(
-        backgroundColor: bgColor,
-        elevation: 0,
-        centerTitle: false,
-
-        title: TextComponent(
-          text: 'Mon profil',
-          fontSize: 24,
-          fw: FontWeight.w800,
-          color: Colors.black87,
+  Future<void> _showEditProfileDialog() async {
+    if (_viewModel.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Aucun utilisateur connecté.'),
+          backgroundColor: Colors.red,
         ),
+      );
+      return;
+    }
 
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.grey.shade200,
+    _viewModel.initializeProfile(_viewModel.currentUser!);
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AnimatedBuilder(
+          animation: _viewModel,
+          builder: (context, child) {
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+
+              title: const Text(
+                'Modifier mon profil',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              child: Icon(
-                Icons.settings_outlined,
-                color: Colors.grey.shade700,
-                size: 20,
+
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _editField(
+                      controller: _viewModel.prenomController,
+                      label: 'Prénom',
+                      icon: Icons.person_outline,
+                    ),
+
+                    const SizedBox(height: 15),
+
+                    _editField(
+                      controller: _viewModel.nomController,
+                      label: 'Nom',
+                      icon: Icons.person,
+                    ),
+
+                    const SizedBox(height: 15),
+
+                    _editField(
+                      controller: _viewModel.usernameController,
+                      label: 'Nom utilisateur',
+                      icon: Icons.alternate_email,
+                      enabled: false,
+                    ),
+
+                    const SizedBox(height: 15),
+
+                    _editField(
+                      controller: _viewModel.emailController,
+                      label: 'Adresse email',
+                      icon: Icons.email_outlined,
+                      keyboardType: TextInputType.emailAddress,
+                    ),
+
+                    if (_viewModel.profileError != null) ...[
+                      const SizedBox(height: 15),
+
+                      Text(
+                        _viewModel.profileError!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
-          ),
-        ],
-      ),
 
-      // =========================================================
-      // BODY
-      // =========================================================
+              actions: [
+                TextButton(
+                  onPressed: _viewModel.isUpdatingProfile
+                      ? null
+                      : () {
+                          _viewModel.cancelProfileUpdate();
+                          Navigator.pop(dialogContext);
+                        },
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-        ),
-
-        child: Column(
-          children: [
-            h(15),
-
-            // ===================================================
-            // PROFIL PRINCIPAL
-            // ===================================================
-
-            _profileHeader(
-              name: name,
-              email: email,
-            ),
-
-            h(15),
-
-            // ===================================================
-            // STATISTIQUES
-            // ===================================================
-
-            Row(
-              children: [
-                Expanded(
-                  child: _statCard(
-                    value: '24',
-                    label: 'Tâches',
-                    icon: Icons.task_alt_rounded,
-                    color: primary,
+                  child: const Text(
+                    'Annuler',
+                    style: TextStyle(color: Colors.grey),
                   ),
                 ),
 
-                const SizedBox(width: 10),
+                ElevatedButton(
+                  onPressed: _viewModel.isUpdatingProfile
+                      ? null
+                      : () async {
+                          final success =
+                              await _viewModel.updateProfile();
 
-                Expanded(
-                  child: _statCard(
-                    value: '18',
-                    label: 'Terminées',
-                    icon: Icons.check_circle_outline_rounded,
-                    color: Colors.green,
+                          if (!mounted || !dialogContext.mounted) {
+                            return;
+                          }
+
+                          if (success) {
+                            Navigator.pop(dialogContext);
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Profil modifié avec succès !',
+                                ),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        },
+
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                ),
 
-                const SizedBox(width: 10),
-
-                Expanded(
-                  child: _statCard(
-                    value: '75%',
-                    label: 'Réussite',
-                    icon: Icons.trending_up_rounded,
-                    color: Colors.orange,
-                  ),
+                  child: _viewModel.isUpdatingProfile
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Enregistrer'),
                 ),
               ],
-            ),
+            );
+          },
+        );
+      },
+    );
+  }
 
-            h(20),
+  // ===========================================================
+  // CHAMP DE MODIFICATION
+  // ===========================================================
 
-            // ===================================================
-            // INFORMATIONS PERSONNELLES
-            // ===================================================
+  Widget _editField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    TextInputType keyboardType = TextInputType.text,
+    bool enabled = true,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: keyboardType,
+      enabled: enabled && !_viewModel.isUpdatingProfile,
 
-            _sectionTitle(
-              title: 'Informations personnelles',
-              action: 'Modifier',
-            ),
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: primary),
 
-            h(10),
+        filled: true,
+        fillColor: Colors.grey.shade50,
 
-            _infoCard(
-              name: name,
-              email: email,
-            ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: Colors.grey.shade200,
+          ),
+        ),
 
-            h(20),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: Colors.grey.shade200,
+          ),
+        ),
 
-            // ===================================================
-            // COMPTE
-            // ===================================================
-
-            _sectionTitle(
-              title: 'Mon compte',
-            ),
-
-            h(10),
-
-            _accountCard(),
-
-            h(20),
-
-            // ===================================================
-            // PRÉFÉRENCES
-            // ===================================================
-
-            _sectionTitle(
-              title: 'Préférences',
-            ),
-
-            h(10),
-
-            _preferencesCard(),
-
-            h(20),
-
-            // ===================================================
-            // DÉCONNEXION
-            // ===================================================
-
-            _logoutButton(context),
-
-            h(30),
-
-            // ===================================================
-            // VERSION
-            // ===================================================
-
-            Text(
-              'Task Manager',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey.shade500,
-              ),
-            ),
-
-            const SizedBox(height: 4),
-
-            Text(
-              'Version 1.0.0',
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.grey.shade400,
-              ),
-            ),
-
-            h(30),
-          ],
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: primary,
+            width: 1.5,
+          ),
         ),
       ),
     );
   }
 
-  // =============================================================
+  // ===========================================================
+  // BUILD
+  // ===========================================================
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _viewModel,
+
+      builder: (context, child) {
+        final user = _viewModel.currentUser;
+
+        final String name = user != null
+            ? '${user.prenom} ${user.nom}'
+            : 'Utilisateur';
+
+        final String email =
+            user?.email ?? 'Email non disponible';
+
+        final String username =
+            user?.username ?? 'Non disponible';
+
+        return Scaffold(
+          backgroundColor: bgColor,
+
+          appBar: AppBar(
+            backgroundColor: bgColor,
+            elevation: 0,
+            centerTitle: false,
+
+            title: TextComponent(
+              text: 'Mon profil',
+              fontSize: 24,
+              fw: FontWeight.w800,
+              color: Colors.black87,
+            ),
+
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+
+                child: Container(
+                  width: 42,
+                  height: 42,
+
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.grey.shade200,
+                    ),
+                  ),
+
+                  child: Icon(
+                    Icons.settings_outlined,
+                    color: Colors.grey.shade700,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          body: _buildBody(
+            name: name,
+            email: email,
+            username: username,
+            userExists: user != null,
+          ),
+        );
+      },
+    );
+  }
+
+  // ===========================================================
+  // BODY PRINCIPAL
+  // ===========================================================
+
+  Widget _buildBody({
+    required String name,
+    required String email,
+    required String username,
+    required bool userExists,
+  }) {
+    // CHARGEMENT
+    if (_viewModel.isProfileLoading && !userExists) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    // ERREUR DE RÉCUPÉRATION
+    if (_viewModel.profileError != null && !userExists) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(25),
+
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: Colors.red,
+                size: 55,
+              ),
+
+              const SizedBox(height: 15),
+
+              Text(
+                _viewModel.profileError!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.black87,
+                ),
+              ),
+
+              const SizedBox(height: 15),
+
+              ElevatedButton.icon(
+                onPressed: () {
+                  _viewModel.loadProfile();
+                },
+
+                icon: const Icon(Icons.refresh),
+
+                label: const Text('Réessayer'),
+
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // PROFIL
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+
+      child: Column(
+        children: [
+          h(15),
+
+          // PROFIL PRINCIPAL
+
+          _profileHeader(
+            name: name,
+            email: email,
+          ),
+
+          h(15),
+
+          // STATISTIQUES
+
+          Row(
+            children: [
+              Expanded(
+                child: _statCard(
+                  value: '24',
+                  label: 'Tâches',
+                  icon: Icons.task_alt_rounded,
+                  color: primary,
+                ),
+              ),
+
+              const SizedBox(width: 10),
+
+              Expanded(
+                child: _statCard(
+                  value: '18',
+                  label: 'Terminées',
+                  icon: Icons.check_circle_outline_rounded,
+                  color: Colors.green,
+                ),
+              ),
+
+              const SizedBox(width: 10),
+
+              Expanded(
+                child: _statCard(
+                  value: '75%',
+                  label: 'Réussite',
+                  icon: Icons.trending_up_rounded,
+                  color: Colors.orange,
+                ),
+              ),
+            ],
+          ),
+
+          h(20),
+
+          // INFORMATIONS PERSONNELLES
+
+          _sectionTitle(
+            title: 'Informations personnelles',
+            action: 'Modifier',
+            onTap: _showEditProfileDialog,
+          ),
+
+          h(10),
+
+          _infoCard(
+            name: name,
+            email: email,
+            username: username,
+          ),
+
+          h(20),
+
+          // COMPTE
+
+          _sectionTitle(title: 'Mon compte'),
+
+          h(10),
+
+          _accountCard(),
+
+          h(20),
+
+          // PRÉFÉRENCES
+
+          _sectionTitle(title: 'Préférences'),
+
+          h(10),
+
+          _preferencesCard(),
+
+          h(20),
+
+          // DÉCONNEXION
+
+          _logoutButton(),
+
+          h(30),
+
+          Text(
+            'Task Manager',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade500,
+            ),
+          ),
+
+          const SizedBox(height: 4),
+
+          Text(
+            'Version 1.0.0',
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.grey.shade400,
+            ),
+          ),
+
+          h(30),
+        ],
+      ),
+    );
+  }
+
+  // ===========================================================
   // PROFILE HEADER
-  // =============================================================
+  // ===========================================================
 
   Widget _profileHeader({
     required String name,
@@ -244,12 +533,9 @@ class ProfilePage extends StatelessWidget {
 
       child: Column(
         children: [
-          // ===================================================
-          // AVATAR
-          // ===================================================
-
           Stack(
             alignment: Alignment.bottomRight,
+
             children: [
               Container(
                 width: 92,
@@ -279,7 +565,6 @@ class ProfilePage extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: primary,
                   shape: BoxShape.circle,
-
                   border: Border.all(
                     color: Colors.white,
                     width: 3,
@@ -297,10 +582,6 @@ class ProfilePage extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // ===================================================
-          // NOM DYNAMIQUE
-          // ===================================================
-
           TextComponent(
             text: name,
             fontSize: 19,
@@ -310,10 +591,6 @@ class ProfilePage extends StatelessWidget {
 
           const SizedBox(height: 5),
 
-          // ===================================================
-          // EMAIL DYNAMIQUE
-          // ===================================================
-
           TextComponent(
             text: email,
             fontSize: 12,
@@ -321,10 +598,6 @@ class ProfilePage extends StatelessWidget {
           ),
 
           const SizedBox(height: 12),
-
-          // ===================================================
-          // ROLE
-          // ===================================================
 
           Container(
             padding: const EdgeInsets.symmetric(
@@ -364,9 +637,9 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // STAT CARD
-  // =============================================================
+  // ===========================================================
 
   Widget _statCard({
     required String value,
@@ -380,7 +653,6 @@ class ProfilePage extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -430,16 +702,18 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // SECTION TITLE
-  // =============================================================
+  // ===========================================================
 
   Widget _sectionTitle({
     required String title,
     String? action,
+    VoidCallback? onTap,
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+
       children: [
         TextComponent(
           text: title,
@@ -449,25 +723,30 @@ class ProfilePage extends StatelessWidget {
         ),
 
         if (action != null)
-          Text(
-            action,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: primary,
+          GestureDetector(
+            onTap: onTap,
+
+            child: Text(
+              action,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: primary,
+              ),
             ),
           ),
       ],
     );
   }
 
-  // =============================================================
-  // INFORMATIONS
-  // =============================================================
+  // ===========================================================
+  // INFORMATIONS PERSONNELLES
+  // ===========================================================
 
   Widget _infoCard({
     required String name,
     required String email,
+    required String username,
   }) {
     return Container(
       width: double.infinity,
@@ -475,7 +754,6 @@ class ProfilePage extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -492,34 +770,26 @@ class ProfilePage extends StatelessWidget {
           _divider(),
 
           _infoRow(
+            icon: Icons.alternate_email,
+            title: 'Nom utilisateur',
+            value: username,
+          ),
+
+          _divider(),
+
+          _infoRow(
             icon: Icons.email_outlined,
             title: 'Adresse email',
             value: email,
-          ),
-
-          _divider(),
-
-          _infoRow(
-            icon: Icons.phone_outlined,
-            title: 'Téléphone',
-            value: 'Non renseigné',
-          ),
-
-          _divider(),
-
-          _infoRow(
-            icon: Icons.location_on_outlined,
-            title: 'Localisation',
-            value: 'Non renseignée',
           ),
         ],
       ),
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // INFO ROW
-  // =============================================================
+  // ===========================================================
 
   Widget _infoRow({
     required IconData icon,
@@ -582,9 +852,9 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // ACCOUNT
-  // =============================================================
+  // ===========================================================
 
   Widget _accountCard() {
     return Container(
@@ -593,7 +863,6 @@ class ProfilePage extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -627,9 +896,9 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // PREFERENCES
-  // =============================================================
+  // ===========================================================
 
   Widget _preferencesCard() {
     return Container(
@@ -638,7 +907,6 @@ class ProfilePage extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -674,9 +942,9 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // MENU ROW
-  // =============================================================
+  // ===========================================================
 
   Widget _menuRow({
     required IconData icon,
@@ -754,17 +1022,20 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
-  // LOGOUT BUTTON
-  // =============================================================
+  // ===========================================================
+  // DÉCONNEXION
+  // ===========================================================
 
-  Widget _logoutButton(BuildContext context) {
+  Widget _logoutButton() {
     return SizedBox(
       width: double.infinity,
       height: 48,
+
       child: OutlinedButton.icon(
-        onPressed: () {
-          UserSession.logout();
+        onPressed: () async {
+          await _viewModel.logout();
+
+          if (!mounted) return;
 
           Navigator.pushAndRemoveUntil(
             context,
@@ -801,9 +1072,9 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  // =============================================================
+  // ===========================================================
   // DIVIDER
-  // =============================================================
+  // ===========================================================
 
   Widget _divider() {
     return Divider(

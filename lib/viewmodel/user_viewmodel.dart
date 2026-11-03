@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 
 import 'package:task_manager/models/users.dart';
 import 'package:task_manager/repositories/users_repository.dart';
-//import 'package:task_manager/services/database_service.dart';
-//import 'package:task_manager/services/api_service.dart';
 import 'package:task_manager/services/token_storage.dart';
 
 class UserViewModel extends ChangeNotifier {
@@ -23,197 +21,376 @@ class UserViewModel extends ChangeNotifier {
   final TextEditingController usernameController = TextEditingController();
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
-  final TextEditingController passwordConfirmController = TextEditingController();
+  final TextEditingController passwordConfirmController =
+      TextEditingController();
 
   // ===========================================================
-  // LOADING
+  // UTILISATEUR CONNECTÉ
+  // ===========================================================
+
+  User? _currentUser;
+
+  User? get currentUser => _currentUser;
+
+  // ===========================================================
+  // ÉTATS DE CHARGEMENT
   // ===========================================================
 
   bool _isLoading = false;
 
   bool get isLoading => _isLoading;
 
+  bool _isUpdatingProfile = false;
+
+  bool get isUpdatingProfile => _isUpdatingProfile;
+
+  bool _isProfileLoading = false;
+
+  bool get isProfileLoading => _isProfileLoading;
+
   // ===========================================================
-  // ERROR
+  // ERREURS
   // ===========================================================
 
   String? _errorMessage;
 
   String? get errorMessage => _errorMessage;
 
-  // ===========================================================
-  // CREATE ACCOUNT
-  // ===========================================================
+  String? _profileError;
 
+  String? get profileError => _profileError;
+
+  // ===========================================================
+  // INSCRIPTION
+  // ===========================================================
 
   Future<bool> register() async {
-    try {
-      _errorMessage = null;
+    if (_isLoading) return false;
 
-      final nom = nomController.text.trim();
-      final prenom = prenomController.text.trim();
-      final email = emailController.text.trim();
-      final password = passwordController.text;
-      final passwordConfirm = passwordConfirmController.text;
+    _errorMessage = null;
 
-      // =========================================================
-      // VALIDATION NOM
-      // =========================================================
+    final nom = nomController.text.trim();
+    final prenom = prenomController.text.trim();
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+    final passwordConfirm = passwordConfirmController.text;
 
-      if (nom.isEmpty) {
-        _errorMessage = 'Le nom est obligatoire';
-        notifyListeners();
-        return false;
-      }
-
-      // =========================================================
-      // VALIDATION EMAIL
-      // =========================================================
-
-      if (email.isEmpty) {
-        _errorMessage = 'L’adresse email est obligatoire';
-        notifyListeners();
-        return false;
-      }
-
-      final emailRegex = RegExp(
-        r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-      );
-
-      if (!emailRegex.hasMatch(email)) {
-        _errorMessage = 'Veuillez entrer une adresse email valide';
-        notifyListeners();
-        return false;
-      }
-
-      // =========================================================
-      // VALIDATION PASSWORD
-      // =========================================================
-
-      if (password.isEmpty) {
-        _errorMessage = 'Le mot de passe est obligatoire';
-        notifyListeners();
-        return false;
-      }
-
-      if (password.length < 6) {
-        _errorMessage =
-            'Le mot de passe doit contenir au moins 6 caractères';
-        notifyListeners();
-        return false;
-      }
-
-      // =========================================================
-      // CONFIRMATION PASSWORD
-      // =========================================================
-
-      if (passwordConfirm.isEmpty) {
-        _errorMessage =
-            'La confirmation du mot de passe est obligatoire';
-        notifyListeners();
-        return false;
-      }
-
-      if (password != passwordConfirm) {
-        _errorMessage =
-            'Les mots de passe ne correspondent pas';
-        notifyListeners();
-        return false;
-      }
-
-      // =========================================================
-      // LOADING
-      // =========================================================
-
-      _isLoading = true;
+    if (nom.isEmpty) {
+      _errorMessage = 'Le nom est obligatoire';
       notifyListeners();
+      return false;
+    }
 
-      // =========================================================
-      // CREATE USER
-      // =========================================================
-      //final username = await generateUniqueUsername(prenom, nom);
+    if (prenom.isEmpty) {
+      _errorMessage = 'Le prénom est obligatoire';
+      notifyListeners();
+      return false;
+    }
 
+    if (email.isEmpty) {
+      _errorMessage = 'L’adresse email est obligatoire';
+      notifyListeners();
+      return false;
+    }
+
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+    if (!emailRegex.hasMatch(email)) {
+      _errorMessage = 'Veuillez entrer une adresse email valide';
+      notifyListeners();
+      return false;
+    }
+
+    if (password.length < 6) {
+      _errorMessage =
+          'Le mot de passe doit contenir au moins 6 caractères';
+      notifyListeners();
+      return false;
+    }
+
+    if (passwordConfirm.isEmpty) {
+      _errorMessage = 'La confirmation du mot de passe est obligatoire';
+      notifyListeners();
+      return false;
+    }
+
+    if (password != passwordConfirm) {
+      _errorMessage = 'Les mots de passe ne correspondent pas';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    notifyListeners();
+
+    try {
       final user = User(
         nom: nom,
         prenom: prenom,
-        username:'${prenom.trim().toLowerCase()}_${nom.trim().toLowerCase()}',
+        username: '${prenom.toLowerCase()}_${nom.toLowerCase()}',
         email: email,
         password: password,
       );
 
       await _repository.insert(user);
 
-      _isLoading = false;
-      notifyListeners();
-
       return true;
     } catch (e) {
-      _isLoading = false;
+      debugPrint('ERREUR INSCRIPTION : $e');
+
       _errorMessage = e.toString();
 
+      return false;
+    } finally {
+      _isLoading = false;
       notifyListeners();
-
-      return false;
     }
   }
-
-  Future<bool> login() async {
-  _isLoading = true;
-  _errorMessage = null;
-  notifyListeners();
-
-  try {
-    final username = usernameController.text.trim();
-    final password = passwordController.text;
-
-    if (username.isEmpty || password.isEmpty) {
-      _errorMessage = 'Veuillez remplir tous les champs';
-      return false;
-    }
-
-    final response = await _repository.login(
-      username: username,
-      password: password,
-    );
-
-    final accessToken = response['access_token'] as String?;
-    final refreshToken = response['refresh_token'] as String?;
-
-    if (accessToken == null || refreshToken == null) {
-      throw Exception('Tokens manquants');
-    }
-
-    await TokenStorage.saveTokens(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-    );
-
-    return true;
-
-  } catch (e) {
-    debugPrint('Erreur de connexion : $e');
-    _errorMessage = 'Nom d’utilisateur ou mot de passe incorrect';
-    return false;
-  } finally {
-    _isLoading = false;
-    notifyListeners();
-  }
-}
-
-
-
 
   // ===========================================================
-  // RESET FORM
+  // CONNEXION
+  // ===========================================================
+
+  Future<bool> login() async {
+    if (_isLoading) return false;
+
+    _isLoading = true;
+    _errorMessage = null;
+
+    notifyListeners();
+
+    try {
+      final username = usernameController.text.trim();
+      final password = passwordController.text;
+
+      if (username.isEmpty || password.isEmpty) {
+        _errorMessage = 'Veuillez remplir tous les champs';
+        return false;
+      }
+
+      final response = await _repository.login(
+        username: username,
+        password: password,
+      );
+
+      final accessToken = response['access_token'];
+      final refreshToken = response['refresh_token'];
+
+      if (accessToken is! String ||
+          accessToken.isEmpty ||
+          refreshToken is! String ||
+          refreshToken.isEmpty) {
+        throw Exception('Tokens manquants ou invalides');
+      }
+
+      await TokenStorage.saveTokens(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+      );
+
+      // Récupérer immédiatement le profil connecté.
+      final profileLoaded = await loadProfile();
+
+      if (!profileLoaded) {
+        debugPrint('Connexion réussie, mais profil non récupéré.');
+      }
+
+      return true;
+
+    } catch (e) {
+      debugPrint('ERREUR CONNEXION : $e');
+
+      _errorMessage = 'Nom d’utilisateur ou mot de passe incorrect';
+
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ===========================================================
+  // INITIALISER LE PROFIL
+  // ===========================================================
+
+  void initializeProfile(User user) {
+    _currentUser = user;
+
+    nomController.text = user.nom;
+    prenomController.text = user.prenom;
+    usernameController.text = user.username;
+    emailController.text = user.email;
+
+    _profileError = null;
+
+    notifyListeners();
+  }
+
+  // ===========================================================
+  // RÉCUPÉRER LE PROFIL DEPUIS L'API
+  // ===========================================================
+
+  Future<bool> loadProfile() async {
+    if (_isProfileLoading) return false;
+
+    _isProfileLoading = true;
+    _profileError = null;
+
+    notifyListeners();
+
+    try {
+      final user = await _repository.getCurrentUser();
+
+      initializeProfile(user);
+
+      return true;
+
+    } catch (e) {
+      debugPrint('ERREUR CHARGEMENT PROFIL : $e');
+
+      _profileError = 'Impossible de récupérer votre profil.';
+
+      return false;
+
+    } finally {
+      _isProfileLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ===========================================================
+  // VALIDATION DU PROFIL
+  // ===========================================================
+
+  bool validateProfile() {
+    _profileError = null;
+
+    final nom = nomController.text.trim();
+    final prenom = prenomController.text.trim();
+    final email = emailController.text.trim();
+
+    if (nom.isEmpty) {
+      _profileError = 'Le nom est obligatoire';
+    } else if (prenom.isEmpty) {
+      _profileError = 'Le prénom est obligatoire';
+    } else if (email.isEmpty) {
+      _profileError = 'L’adresse email est obligatoire';
+    } else if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+        .hasMatch(email)) {
+      _profileError = 'Adresse email invalide';
+    }
+
+    notifyListeners();
+
+    return _profileError == null;
+  }
+
+  // ===========================================================
+  // MODIFIER LE PROFIL
+  // ===========================================================
+
+  Future<bool> updateProfile() async {
+    if (_isUpdatingProfile) return false;
+
+    if (_currentUser == null) {
+      _profileError = 'Aucun utilisateur connecté';
+      notifyListeners();
+      return false;
+    }
+
+    if (!validateProfile()) {
+      return false;
+    }
+
+    _isUpdatingProfile = true;
+    _profileError = null;
+
+    notifyListeners();
+
+    try {
+      final nom = nomController.text.trim();
+      final prenom = prenomController.text.trim();
+      final email = emailController.text.trim();
+      final password = passwordController.text.trim();
+
+      await _repository.updateProfile(
+        nom: nom,
+        prenom: prenom,
+        email: email,
+      );
+
+      // Mise à jour locale
+      final oldUser = _currentUser!;
+
+      final updatedUser = User(
+        nom: nom,
+        prenom: prenom,
+        username: oldUser.username,
+        email: email,
+        password: '',
+      );
+
+      _currentUser = updatedUser;
+
+      initializeProfile(updatedUser);
+
+      return true;
+
+    } catch (e) {
+      print('ERREUR MODIFICATION PROFIL : $e');
+
+      _profileError = 'Impossible de modifier votre profil.';
+
+      return false;
+
+    } finally {
+      _isUpdatingProfile = false;
+      notifyListeners();
+    }
+  }
+
+  // ===========================================================
+  // ANNULER MODIFICATION
+  // ===========================================================
+
+  void cancelProfileUpdate() {
+    if (_currentUser != null) {
+      initializeProfile(_currentUser!);
+    }
+
+    _profileError = null;
+
+    notifyListeners();
+  }
+
+  // ===========================================================
+  // DÉCONNEXION
+  // ===========================================================
+
+  Future<void> logout() async {
+    await TokenStorage.clearTokens();
+
+    _currentUser = null;
+
+    resetForm();
+  }
+
+  // ===========================================================
+  // RESET FORMULAIRE
   // ===========================================================
 
   void resetForm() {
     nomController.clear();
+    prenomController.clear();
+    usernameController.clear();
     emailController.clear();
     passwordController.clear();
     passwordConfirmController.clear();
 
+    _currentUser = null;
+
     _errorMessage = null;
+    _profileError = null;
 
     notifyListeners();
   }
@@ -225,6 +402,8 @@ class UserViewModel extends ChangeNotifier {
   @override
   void dispose() {
     nomController.dispose();
+    prenomController.dispose();
+    usernameController.dispose();
     emailController.dispose();
     passwordController.dispose();
     passwordConfirmController.dispose();
