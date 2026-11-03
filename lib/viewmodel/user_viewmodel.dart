@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 
 import 'package:task_manager/models/users.dart';
 import 'package:task_manager/repositories/users_repository.dart';
-import 'package:task_manager/services/database_service.dart';
+//import 'package:task_manager/services/database_service.dart';
 //import 'package:task_manager/services/api_service.dart';
-import 'package:task_manager/services/user_session.dart';
+import 'package:task_manager/services/token_storage.dart';
 
 class UserViewModel extends ChangeNotifier {
   final UserRepository _repository;
@@ -44,27 +44,6 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
   // CREATE ACCOUNT
   // ===========================================================
-
-  Future<String> generateUniqueUsername(
-  String prenom,
-  String nom,
-) async {
-  // Normaliser le prénom et le nom
-  final baseUsername = '${prenom.trim()}_${nom.trim()}'
-      .toLowerCase()
-      .replaceAll(RegExp(r'\s+'), '_');
-
-  // Vérifier si le username existe déjà
-  var username = baseUsername;
-  var compteur = 1;
-
-  while (await _repository.usernameExists(username)) {
-    compteur++;
-    username = '$baseUsername$compteur';
-  }
-
-  return username;
-}
 
 
   Future<bool> register() async {
@@ -152,12 +131,12 @@ class UserViewModel extends ChangeNotifier {
       // =========================================================
       // CREATE USER
       // =========================================================
-      final username = await generateUniqueUsername(prenom, nom);
+      //final username = await generateUniqueUsername(prenom, nom);
 
       final user = User(
         nom: nom,
         prenom: prenom,
-        username: username,
+        username:'${prenom.trim().toLowerCase()}_${nom.trim().toLowerCase()}',
         email: email,
         password: password,
       );
@@ -197,9 +176,20 @@ class UserViewModel extends ChangeNotifier {
       password: password,
     );
 
-    UserSession.currentUser = User.fromMap(response);
+    final accessToken = response['access_token'] as String?;
+    final refreshToken = response['refresh_token'] as String?;
+
+    if (accessToken == null || refreshToken == null) {
+      throw Exception('Tokens manquants');
+    }
+
+    await TokenStorage.saveTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+    );
 
     return true;
+
   } catch (e) {
     debugPrint('Erreur de connexion : $e');
     _errorMessage = 'Nom d’utilisateur ou mot de passe incorrect';

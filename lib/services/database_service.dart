@@ -1,6 +1,6 @@
 //import 'dart:async';
 //import 'dart:convert';
-//import 'dart:io';
+import 'dart:io';
 
 //import 'package:http/http.dart' as http;
 import 'package:path/path.dart';
@@ -32,22 +32,23 @@ class DatabaseService {
   }
 
   Future<Database> _initDatabase() async {
-    final databasePath = await getDatabasesPath();
+  final dbPath = join(
+    Directory.current.path,
+    'task_manager.db',
+  );
 
-    final dbPath = join(
-      databasePath,
-      'task_manager.db',
-    );
+  print('Chemin de la base : $dbPath');
 
-    return openDatabase(
-      dbPath,
-      version: 1,
-      onCreate: (db, version) async {
-        await _createTables(db);
-      },
+  return await openDatabase(
+    dbPath,
+    version: 1,
+    onCreate: (db, version) async {
+      await _createTables(db);
+    },
+  );
+}
 
-    );
-  }
+  
 
   // ===========================================================
   // CRÉATION DES TABLES

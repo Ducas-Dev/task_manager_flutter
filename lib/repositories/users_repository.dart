@@ -1,84 +1,96 @@
-import 'package:task_manager/services/database_service.dart';
 import 'package:task_manager/services/api_service.dart';
 import 'package:task_manager/models/users.dart';
 
 class UserRepository {
-  final DatabaseService _databaseService;
   final ApiService _apiService;
 
   UserRepository({
-    DatabaseService? databaseService,
     ApiService? apiService,
-  })  : _databaseService = databaseService ?? DatabaseService(),
-        _apiService = apiService ?? ApiService();
+  }) : _apiService = apiService ?? ApiService();
 
-  // Vérifier le username dans SQLite
-  Future<bool> usernameExists(String username) async {
-    final db = await _databaseService.database;
-
-    final result = await db.query(
-      'users',
-      columns: ['username'],
-      where: 'username = ?',
-      whereArgs: [username],
-      limit: 1,
-    );
-
-    return result.isNotEmpty;
-  }
-
-  // Enregistrer l'utilisateur via l'API et dans SQLite
+  // INSCRIPTION VIA API NESTJS
   Future<int> insert(User user) async {
-  // 1. Envoyer l'utilisateur à l'API NestJS
-  final response = await _apiService.registerUser(
-    nom: user.nom,
-    prenom: user.prenom,
-    email: user.email,
-    password: user.password,
-    username: user.username,
-  );
+    try {
+      final response = await _apiService.registerUser(
+        nom: user.nom,
+        prenom: user.prenom,
+        email: user.email,
+        password: user.password,
+        username: user.username,
+      );
 
-  // 2. Vérifier la réponse du serveur
-  if (response is! Map) {
-    throw Exception(
-      "Réponse invalide du serveur lors de l'inscription.",
-    );
+      if (response is! Map) {
+        throw Exception(
+          'Réponse invalide du serveur lors de l’inscription.',
+        );
+      }
+
+      final data = Map<String, dynamic>.from(response);
+
+      if (data['id'] == null) {
+        throw Exception(
+          'L’identifiant de l’utilisateur est absent de la réponse API.',
+        );
+      }
+
+      return int.parse(data['id'].toString());
+
+    } catch (e) {
+      final message = e.toString();
+
+      if (message.contains('already exists')) {
+        throw Exception(
+          'Ce nom d’utilisateur existe déjà. Veuillez en choisir un autre.',
+        );
+      }
+
+      if (message.contains('400')) {
+        throw Exception(
+          'Informations invalides ou utilisateur déjà existant.',
+        );
+      }
+
+      rethrow;
+    }
   }
 
-  // 3. Enregistrer l'utilisateur localement dans SQLite
-  final db = await _databaseService.database;
-
-  final localUser = user.toMap();
-
-  return await db.insert('users', localUser);
-}
-
-Future<Map<String, dynamic>> login({
+  // CONNEXION VIA API NESTJS
+  Future<Map<String, dynamic>> login({
   required String username,
   required String password,
 }) async {
-  final response = await _apiService.loginUser(
-    username: username,
-    password: password,
-  );
-
-  if (response is! Map) {
-    throw Exception('Réponse invalide du serveur.');
-  }
-
-  return Map<String, dynamic>.from(response);
-}
-
-
-  // Récupérer les utilisateurs depuis SQLite
-  Future<List<User>> getAll() async {
-    final db = await _databaseService.database;
-
-    final result = await db.query(
-      'users',
-      orderBy: 'id DESC',
+  try {
+    final response = await _apiService.loginUser(
+      username: username,
+      password: password,
     );
 
-    return result.map((map) => User.fromMap(map)).toList();
+    print('RESPONSE LOGIN : $response');
+
+    if (response is! Map) {
+      throw Exception('Réponse invalide du serveur.');
+    }
+
+    final result = Map<String, dynamic>.from(response);
+
+    print('ACCESS TOKEN : ${result['access_token']}');
+    print('REFRESH TOKEN : ${result['refresh_token']}');
+
+    return result;
+
+  } catch (e) {
+    print('ERREUR AUTH : $e');
+
+    final message = e.toString();
+
+    if (message.contains('401')) {
+      throw Exception(
+        'Nom d’utilisateur ou mot de passe incorrect.',
+      );
+    }
+
+    rethrow;
   }
+}
+
 }

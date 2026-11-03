@@ -1,12 +1,9 @@
 class Task {
   final int? id;
-
   final String title;
   final String description;
   final String priority;
   final String color;
-
-
   final DateTime? dueDate;
 
   Task({
@@ -18,10 +15,7 @@ class Task {
     this.dueDate,
   });
 
-  // ===========================================================
   // MODEL → MAP
-  // ===========================================================
-
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -33,27 +27,21 @@ class Task {
     };
   }
 
-  // ===========================================================
   // MAP → MODEL
-  // ===========================================================
-
   factory Task.fromMap(Map<String, dynamic> map) {
     return Task(
       id: map['id'] as int?,
-      title: map['title'] as String,
-      description: map['content'] as String,
-      priority: map['priority'] as String,
-      color: map['color'] as String,
+      title: map['title']?.toString() ?? '',
+      description: (map['description'] ?? map['content'] ?? '').toString(),
+      priority: map['priority']?.toString() ?? 'moyenne',
+      color: map['color']?.toString() ?? 'blue',
       dueDate: map['dueDate'] != null
-          ? DateTime.parse(map['dueDate'])
+          ? DateTime.tryParse(map['dueDate'].toString())
           : null,
     );
   }
 
-  // ===========================================================
   // COPY WITH
-  // ===========================================================
-
   Task copyWith({
     int? id,
     String? title,
@@ -71,5 +59,4 @@ class Task {
       dueDate: dueDate ?? this.dueDate,
     );
   }
-
 }

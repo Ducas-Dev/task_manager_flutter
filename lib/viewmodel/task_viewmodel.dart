@@ -80,6 +80,7 @@ class TaskViewModel extends ChangeNotifier {
     try {
       _tasks = await _repository.getAll();
     } catch (e) {
+      print('Erreur lors du chargement des tâches : $e');
       _errorMessage = e.toString();
     }
 

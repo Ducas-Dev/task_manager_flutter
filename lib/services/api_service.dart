@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 
+import 'package:http/http.dart' as http;
 import 'package:task_manager/models/task.dart';
+import 'package:task_manager/services/token_storage.dart';
 
 class ApiService {
   static final ApiService instance = ApiService._internal();
@@ -10,9 +11,10 @@ class ApiService {
 
   factory ApiService() => instance;
 
+  // Adresse du backend
   static const String baseUrl = 'http://localhost:3000';
 
-  static const Duration requestTimeout = Duration(seconds: 10);
+  static const Duration requestTimeout = Duration(seconds: 15);
 
   // ===========================================================
   // REQUÊTE HTTP GÉNÉRIQUE
@@ -22,109 +24,197 @@ class ApiService {
     String method,
     String endpoint, {
     Map<String, dynamic>? body,
+    bool authenticated = true,
+    bool retry = true,
   }) async {
     final uri = Uri.parse('$baseUrl$endpoint');
 
-    late http.Response response;
+    Future<http.Response> sendRequest() async {
+      final token = await TokenStorage.getAccessToken();
 
-    try {
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        if (authenticated &&
+            token != null &&
+            token.isNotEmpty)
+          'Authorization': 'Bearer $token',
+      };
+
       switch (method) {
         case 'GET':
-          response = await http.get(
-                uri,
-                headers: {'Content-Type': 'application/json'},
-              )
-              .timeout(requestTimeout);
-          break;
+          return await http.get(
+            uri,
+            headers: headers,
+          ).timeout(requestTimeout);
 
         case 'POST':
-          response = await http
-              .post(
-                uri,
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode(body),
-              )
-              .timeout(requestTimeout);
-          break;
+          return await http.post(
+            uri,
+            headers: headers,
+            body: jsonEncode(body),
+          ).timeout(requestTimeout);
 
         case 'PATCH':
-          response = await http
-              .patch(
-                uri,
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode(body),
-              )
-              .timeout(requestTimeout);
-          break;
+          return await http.patch(
+            uri,
+            headers: headers,
+            body: jsonEncode(body),
+          ).timeout(requestTimeout);
 
         case 'DELETE':
-          response = await http
-              .delete(
-                uri,
-                headers: {'Content-Type': 'application/json'},
-              )
-              .timeout(requestTimeout);
-          break;
+          return await http.delete(
+            uri,
+            headers: headers,
+          ).timeout(requestTimeout);
 
         default:
           throw Exception(
             'Méthode HTTP non prise en charge : $method',
           );
       }
-    } catch (e) {
-      throw Exception('Impossible de contacter le serveur : $e');
     }
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      if (response.body.isEmpty) {
-        return null;
-      }
-
-      return jsonDecode(response.body);
-    }
-
-    dynamic errorMessage = response.body;
 
     try {
-      final decoded = jsonDecode(response.body);
+      print('\n========== REQUÊTE HTTP ==========');
+      print('URL : $uri');
+      print('MÉTHODE : $method');
 
-      if (decoded is Map) {
-        errorMessage = decoded['message'] ?? decoded;
+      // Première requête
+      var response = await sendRequest();
+
+      print('STATUS : ${response.statusCode}');
+      print('BODY : ${response.body}');
+
+      // =======================================================
+      // GESTION AUTOMATIQUE DU 401
+      // =======================================================
+
+      if (response.statusCode == 401 &&
+          authenticated &&
+          retry) {
+        
+        print('Access token expiré. Renouvellement...');
+
+        final refreshed = await refreshAccessToken();
+
+        if (refreshed) {
+          print('Nouveau token enregistré.');
+
+          // Relancer la requête avec le nouveau token
+          response = await _request(
+            method,
+            endpoint,
+            body: body,
+            authenticated: authenticated,
+            retry: false,
+          );
+
+          return response;
+        } else {
+          print('Renouvellement impossible.');
+
+          await TokenStorage.clearTokens();
+
+          throw Exception(
+            'Session expirée. Veuillez vous reconnecter.',
+          );
+        }
       }
-    } catch (_) {}
 
-    throw Exception(
-      'Erreur HTTP ${response.statusCode} : $errorMessage',
-    );
-  }
+      // =======================================================
+      // TRAITEMENT DE LA RÉPONSE
+      // =======================================================
 
-  // ===========================================================
-  // CONVERSION JSON -> TASK
-  // ===========================================================
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300) {
+        if (response.body.isEmpty) {
+          return null;
+        }
 
-  Task _taskFromJson(Map<String, dynamic> json) {
-    // Le serveur peut utiliser dueDate ou due_date.
-    final normalized = <String, dynamic>{
-      ...json,
-      'due_date': json['due_date'] ?? json['dueDate'],
-    };
+        return jsonDecode(response.body);
+      }
 
-    // Certains serveurs renvoient les identifiants sous forme de String.
-    if (normalized['id'] is String) {
-      normalized['id'] = int.tryParse(normalized['id']);
+      dynamic errorMessage = response.body;
+
+      try {
+        final decoded = jsonDecode(response.body);
+
+        if (decoded is Map) {
+          errorMessage = decoded['message'] ?? decoded;
+        }
+      } catch (_) {}
+
+      throw Exception(
+        'Erreur HTTP ${response.statusCode} : $errorMessage',
+      );
+
+    } catch (e) {
+      print('ERREUR API : $e');
+      rethrow;
     }
-
-    return Task.fromMap(normalized);
   }
 
-  Map<String, dynamic> _taskBody(Task task) {
-    return {
-      'title': task.title,
-      'content': task.description,
-      'priority': task.priority,
-      'color': task.color,
-      'dueDate': task.dueDate?.toIso8601String(),
-    };
+  // ===========================================================
+  // RENOUVELLEMENT AUTOMATIQUE DU TOKEN
+  // ===========================================================
+
+  Future<bool> refreshAccessToken() async {
+    try {
+      final refreshToken =
+          await TokenStorage.getRefreshToken();
+
+      if (refreshToken == null ||
+          refreshToken.isEmpty) {
+        return false;
+      }
+
+      print('Tentative de renouvellement du token...');
+
+      // Appel direct pour éviter une boucle avec _request()
+      final response = await http.post(
+        Uri.parse('$baseUrl/auths/refresh'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $refreshToken',
+        },
+      ).timeout(requestTimeout);
+
+      print('REFRESH STATUS : ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+
+        if (data is! Map ||
+            data['access_token'] is! String) {
+          return false;
+        }
+
+        final newAccessToken =
+            data['access_token'] as String;
+
+        final newRefreshToken =
+            data['refresh_token'] is String
+                ? data['refresh_token'] as String
+                : refreshToken;
+
+        await TokenStorage.saveTokens(
+          accessToken: newAccessToken,
+          refreshToken: newRefreshToken,
+        );
+
+        print('Tokens renouvelés avec succès.');
+
+        return true;
+      }
+
+      print('Échec du renouvellement : ${response.body}');
+
+      return false;
+
+    } catch (e) {
+      print('ERREUR REFRESH TOKEN : $e');
+      return false;
+    }
   }
 
   // ===========================================================
@@ -141,6 +231,7 @@ class ApiService {
     return _request(
       'POST',
       '/auths/register',
+      authenticated: false,
       body: {
         'nom': nom,
         'prenom': prenom,
@@ -158,6 +249,7 @@ class ApiService {
     return _request(
       'POST',
       '/auths/login',
+      authenticated: false,
       body: {
         'username': username,
         'password': password,
@@ -170,7 +262,10 @@ class ApiService {
   // ===========================================================
 
   Future<List<Task>> getTasks() async {
-    final result = await _request('GET', '/task');
+    final result = await _request(
+      'GET',
+      '/task',
+    );
 
     if (result is! List) {
       throw Exception(
@@ -190,7 +285,10 @@ class ApiService {
   // ===========================================================
 
   Future<Task?> getTaskById(int id) async {
-    final result = await _request('GET', '/task/$id');
+    final result = await _request(
+      'GET',
+      '/task/$id',
+    );
 
     if (result == null) {
       return null;
@@ -276,6 +374,40 @@ class ApiService {
   // ===========================================================
 
   Future<dynamic> deleteTask(int id) async {
-    return _request('DELETE', '/task/$id');
+    return _request(
+      'DELETE',
+      '/task/$id',
+    );
+  }
+
+  // ===========================================================
+  // CONVERSION JSON -> TASK
+  // ===========================================================
+
+  Task _taskFromJson(Map<String, dynamic> json) {
+    final normalized = <String, dynamic>{
+      ...json,
+      'due_date': json['due_date'] ?? json['dueDate'],
+    };
+
+    if (normalized['id'] is String) {
+      normalized['id'] = int.tryParse(normalized['id']);
+    }
+
+    return Task.fromMap(normalized);
+  }
+
+  // ===========================================================
+  // TASK BODY
+  // ===========================================================
+
+  Map<String, dynamic> _taskBody(Task task) {
+    return {
+      'title': task.title,
+      'content': task.description,
+      'priority': task.priority,
+      'color': task.color,
+      'dueDate': task.dueDate?.toIso8601String(),
+    };
   }
 }
