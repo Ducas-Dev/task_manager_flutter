@@ -76,7 +76,6 @@ Future<void> saveTasks(List<Task> tasks) async {
 
 await batch.commit(noResult: true);
 
-
 }
 
 

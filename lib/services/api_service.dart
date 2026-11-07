@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:http_parser/http_parser.dart';
+
 
 
 import 'package:http/http.dart' as http;
@@ -154,7 +156,7 @@ class ApiService {
         return false;
       }
 
-      print('Tentative de renouvellement du token...');
+      //print('Tentative de renouvellement du token...');
 
       final response = await http.post(
         Uri.parse('$baseUrl/auths/refresh'),
@@ -165,7 +167,7 @@ class ApiService {
         },
       ).timeout(requestTimeout);
 
-      print('REFRESH STATUS : ${response.statusCode}');
+      //print('REFRESH STATUS : ${response.statusCode}');
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -185,17 +187,17 @@ class ApiService {
           refreshToken: newRefreshToken,
         );
 
-        print('Tokens renouvelés avec succès.');
+        //print('Tokens renouvelés avec succès.');
 
         return true;
       }
 
-      print('Échec du renouvellement : ${response.body}');
+      //print('Échec du renouvellement : ${response.body}');
 
       return false;
 
     } catch (e) {
-      print('ERREUR REFRESH TOKEN : $e');
+      //print('ERREUR REFRESH TOKEN : $e');
       return false;
     }
   }
@@ -280,7 +282,7 @@ class ApiService {
   final result = await _request('GET', '/task');
 
   if (result is! List) {
-    throw Exception('La réponse de GET /task doit être une liste.');
+    throw Exception('La réponse doit être une liste.');
   }
 
   final tasks = result.map((item) {
@@ -337,7 +339,7 @@ class ApiService {
     }
 
     final result = await _request(
-      'PATCH',
+      'PUT',
       '/task/${task.id}',
       body: _taskBody(task),
     );
@@ -393,103 +395,109 @@ class ApiService {
 Future<dynamic> uploadProfilePhoto(File image) async {
   try {
     print("📸 Début de l'upload de la photo");
-    print("📁 Chemin du fichier : ${image.path}");
+    print("📁 Chemin : ${image.path}");
+    print("📦 Taille : ${await image.length()} octets");
 
     final token = await TokenStorage.getAccessToken();
 
-    final request = http.MultipartRequest(
-      'PUT',
-      Uri.parse('$baseUrl/auths/profils'),
-    );
+    if (token == null || token.isEmpty) {
+      throw Exception("Token d'authentification introuvable");
+    }
 
-    request.headers.addAll({
-      'Accept': 'application/json',
-      if (token != null && token.isNotEmpty)
-        'Authorization': 'Bearer $token',
-    });
+    Future<http.Response> sendPhoto(String accessToken) async {
+      final uri = Uri.parse('$baseUrl/auths/profils');
 
-    request.files.add(
-      await http.MultipartFile.fromPath(
+      final request = http.MultipartRequest('PUT', uri);
+
+      request.headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $accessToken',
+      });
+
+      final multipartFile = await http.MultipartFile.fromPath(
         'photo',
         image.path,
-      ),
-    );
+        contentType: MediaType('image', 'png'),
+      );
 
-    print("🚀 Envoi de la requête...");
 
-    var streamedResponse = await request.send().timeout(requestTimeout);
-    var response = await http.Response.fromStream(streamedResponse);
+      request.files.add(multipartFile);
+
+      print("🚀 URL : $uri");
+      print("📤 Champ envoyé : photo");
+      print("📤 Nom du fichier : ${multipartFile.filename}");
+      print("📤 Type MIME : ${multipartFile.contentType}");
+
+      final streamedResponse = await request.send()
+          .timeout(requestTimeout);
+
+      return await http.Response.fromStream(streamedResponse);
+    }
+
+    // Première tentative
+    var response = await sendPhoto(token);
 
     print("📡 Code HTTP : ${response.statusCode}");
     print("📩 Réponse serveur : ${response.body}");
 
-    // Gestion du token expiré
+    // Renouvellement du token si nécessaire
     if (response.statusCode == 401) {
-      print("🔄 Token expiré, tentative de renouvellement...");
+      print("🔄 Token expiré...");
 
       final refreshed = await refreshAccessToken();
 
       if (!refreshed) {
         await TokenStorage.clearTokens();
-
-        throw Exception(
-          'Session expirée. Veuillez vous reconnecter.',
-        );
+        throw Exception("Session expirée. Veuillez vous reconnecter.");
       }
-
-      // Nouvelle tentative
-      final retryRequest = http.MultipartRequest(
-        'PUT',
-        Uri.parse('$baseUrl/auths/profils'),
-      );
 
       final newToken = await TokenStorage.getAccessToken();
 
-      retryRequest.headers.addAll({
-        'Accept': 'application/json',
-        if (newToken != null && newToken.isNotEmpty)
-          'Authorization': 'Bearer $newToken',
-      });
-
-      retryRequest.files.add(
-        await http.MultipartFile.fromPath('photo', image.path),
-      );
-
-      streamedResponse = await retryRequest.send().timeout(requestTimeout);
-      response = await http.Response.fromStream(streamedResponse);
-
-      print("📡 Nouvelle réponse HTTP : ${response.statusCode}");
-      print("📩 Nouvelle réponse serveur : ${response.body}");
-    }
-
-    // Succès
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      print("✅ Photo envoyée avec succès");
-
-      if (response.body.isEmpty) return null;
-
-      return jsonDecode(response.body);
-    }
-
-    // Extraction du message d'erreur
-    dynamic errorMessage = response.body;
-
-    try {
-      final decoded = jsonDecode(response.body);
-
-      if (decoded is Map) {
-        errorMessage = decoded['message'] ??
-            decoded['error'] ??
-            decoded;
+      if (newToken == null || newToken.isEmpty) {
+        throw Exception("Impossible de récupérer le nouveau token.");
       }
-    } catch (_) {}
 
-    print("❌ ERREUR UPLOAD PHOTO");
-    print("❌ Code HTTP : ${response.statusCode}");
-    print("❌ Message : $errorMessage");
+      print("🔁 Nouvelle tentative d'envoi...");
+
+      response = await sendPhoto(newToken);
+
+      print("📡 Nouveau code HTTP : ${response.statusCode}");
+      print("📩 Nouvelle réponse : ${response.body}");
+    }
+
+    // Vérification du résultat
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300) {
+
+      if (response.body.isEmpty) {
+        print("⚠️ Réponse serveur vide");
+        return null;
+      }
+
+      final result = jsonDecode(response.body);
+
+      print("📩 Résultat décodé : $result");
+
+      // Vérification de la photo retournée
+      if (result is Map) {
+        print("🖼️ Photo retournée : ${result['photo']}");
+
+        if (result['photo'] == null) {
+          print("⚠️ ATTENTION : le serveur retourne une photo NULL");
+          print("⚠️ L'enregistrement de la photo n'est pas confirmé.");
+        } else {
+          print("✅ Photo enregistrée : ${result['photo']}");
+        }
+      }
+
+      return result;
+    }
+
+    print("❌ Erreur HTTP : ${response.statusCode}");
+    print("❌ Réponse : ${response.body}");
 
     throw Exception(
-      'Erreur HTTP ${response.statusCode} : $errorMessage',
+      "Erreur HTTP ${response.statusCode}: ${response.body}",
     );
 
   } catch (e, stackTrace) {

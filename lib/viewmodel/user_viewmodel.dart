@@ -326,13 +326,10 @@ class UserViewModel extends ChangeNotifier {
   notifyListeners();
 
   try {
-    debugPrint('📸 Début modification photo...');
 
     final result = await _repository.updateProfilePhoto(
       _selectedImage!,
     );
-
-    debugPrint('📩 Réponse API : $result');
 
     String? photoUrl;
 
@@ -346,11 +343,7 @@ class UserViewModel extends ChangeNotifier {
       photo: photoUrl ?? _currentUser!.photo,
     );
 
-    // On conserve la sélection si le serveur ne retourne
-    // pas encore l'URL de la photo.
     _selectedImage = null;
-
-    debugPrint('✅ Modification photo terminée');
 
     return true;
 

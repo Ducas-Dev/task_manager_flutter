@@ -42,11 +42,11 @@ class TaskRepository {
     try {
       final tasks = await _apiService.getTasks();
 
-      print('Nombre de tâches récupérées : ${tasks.length}');
+      //print('Nombre de tâches récupérées : ${tasks.length}');
 
       return tasks;
     } catch (e) {
-      print('Erreur de récupération via API : $e');
+      //print('Erreur de récupération via API : $e');
       rethrow;
     }
   }
