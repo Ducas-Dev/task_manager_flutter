@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'package:task_manager/utils/colors.dart';
@@ -22,7 +24,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
     _viewModel = UserViewModel();
 
-    // RÉCUPÉRER LE PROFIL DEPUIS L'API
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _viewModel.loadProfile();
     });
@@ -32,6 +33,109 @@ class _ProfilePageState extends State<ProfilePage> {
   void dispose() {
     _viewModel.dispose();
     super.dispose();
+  }
+
+  // ===========================================================
+  // MODIFIER LA PHOTO DE PROFIL
+  // ===========================================================
+
+  Future<void> _changeProfilePhoto() async {
+    await _viewModel.pickProfilePhoto();
+
+    if (!mounted) return;
+
+    final image = _viewModel.selectedImage;
+
+    if (image == null) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+
+          title: const Text(
+            'Modifier la photo de profil',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipOval(
+                child: Image.file(
+                  image,
+                  width: 140,
+                  height: 140,
+                  fit: BoxFit.cover,
+                ),
+              ),
+
+              const SizedBox(height: 18),
+
+              const Text(
+                'Voulez-vous utiliser cette image comme photo de profil ?',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text(
+                'Annuler',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+              ),
+
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+
+    if (confirm != true) {
+      _viewModel.cancelPhotoSelection();
+      return;
+    }
+
+    final success = await _viewModel.updateProfilePhoto();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Photo de profil modifiée avec succès !'
+              : _viewModel.profileError ??
+                  'Impossible de modifier la photo.',
+        ),
+        backgroundColor: success ? Colors.green : Colors.red,
+      ),
+    );
   }
 
   // ===========================================================
@@ -46,6 +150,7 @@ class _ProfilePageState extends State<ProfilePage> {
           backgroundColor: Colors.red,
         ),
       );
+
       return;
     }
 
@@ -54,12 +159,15 @@ class _ProfilePageState extends State<ProfilePage> {
     await showDialog(
       context: context,
       barrierDismissible: false,
+
       builder: (dialogContext) {
         return AnimatedBuilder(
           animation: _viewModel,
+
           builder: (context, child) {
             return AlertDialog(
               backgroundColor: Colors.white,
+
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
               ),
@@ -75,6 +183,7 @@ class _ProfilePageState extends State<ProfilePage> {
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+
                   children: [
                     _editField(
                       controller: _viewModel.prenomController,
@@ -145,7 +254,8 @@ class _ProfilePageState extends State<ProfilePage> {
                           final success =
                               await _viewModel.updateProfile();
 
-                          if (!mounted || !dialogContext.mounted) {
+                          if (!mounted ||
+                              !dialogContext.mounted) {
                             return;
                           }
 
@@ -166,6 +276,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primary,
                     foregroundColor: Colors.white,
+
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -204,20 +315,22 @@ class _ProfilePageState extends State<ProfilePage> {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+
       enabled: enabled && !_viewModel.isUpdatingProfile,
 
       decoration: InputDecoration(
         labelText: label,
-        prefixIcon: Icon(icon, color: primary),
+
+        prefixIcon: Icon(
+          icon,
+          color: primary,
+        ),
 
         filled: true,
         fillColor: Colors.grey.shade50,
 
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(
-            color: Colors.grey.shade200,
-          ),
         ),
 
         enabledBorder: OutlineInputBorder(
@@ -250,15 +363,13 @@ class _ProfilePageState extends State<ProfilePage> {
       builder: (context, child) {
         final user = _viewModel.currentUser;
 
-        final String name = user != null
+        final name = user != null
             ? '${user.prenom} ${user.nom}'
             : 'Utilisateur';
 
-        final String email =
-            user?.email ?? 'Email non disponible';
+        final email = user?.email ?? 'Email non disponible';
 
-        final String username =
-            user?.username ?? 'Non disponible';
+        final username = user?.username ?? 'Non disponible';
 
         return Scaffold(
           backgroundColor: bgColor,
@@ -322,14 +433,12 @@ class _ProfilePageState extends State<ProfilePage> {
     required String username,
     required bool userExists,
   }) {
-    // CHARGEMENT
     if (_viewModel.isProfileLoading && !userExists) {
       return const Center(
         child: CircularProgressIndicator(),
       );
     }
 
-    // ERREUR DE RÉCUPÉRATION
     if (_viewModel.profileError != null && !userExists) {
       return Center(
         child: Padding(
@@ -337,6 +446,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
           child: Column(
             mainAxisSize: MainAxisSize.min,
+
             children: [
               const Icon(
                 Icons.error_outline,
@@ -349,10 +459,6 @@ class _ProfilePageState extends State<ProfilePage> {
               Text(
                 _viewModel.profileError!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.black87,
-                ),
               ),
 
               const SizedBox(height: 15),
@@ -377,7 +483,6 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
 
-    // PROFIL
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
 
@@ -385,16 +490,12 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           h(15),
 
-          // PROFIL PRINCIPAL
-
           _profileHeader(
             name: name,
             email: email,
           ),
 
           h(15),
-
-          // STATISTIQUES
 
           Row(
             children: [
@@ -433,8 +534,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
           h(20),
 
-          // INFORMATIONS PERSONNELLES
-
           _sectionTitle(
             title: 'Informations personnelles',
             action: 'Modifier',
@@ -451,8 +550,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
           h(20),
 
-          // COMPTE
-
           _sectionTitle(title: 'Mon compte'),
 
           h(10),
@@ -461,8 +558,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
           h(20),
 
-          // PRÉFÉRENCES
-
           _sectionTitle(title: 'Préférences'),
 
           h(10),
@@ -470,8 +565,6 @@ class _ProfilePageState extends State<ProfilePage> {
           _preferencesCard(),
 
           h(20),
-
-          // DÉCONNEXION
 
           _logoutButton(),
 
@@ -503,13 +596,24 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   // ===========================================================
-  // PROFILE HEADER
+  // PROFILE HEADER AVEC PHOTO
   // ===========================================================
 
   Widget _profileHeader({
     required String name,
     required String email,
   }) {
+    final selectedImage = _viewModel.selectedImage;
+    final photoUrl = _viewModel.profileImageUrl;
+
+    ImageProvider? imageProvider;
+
+    if (selectedImage != null) {
+      imageProvider = FileImage(selectedImage);
+    } else if (photoUrl != null && photoUrl.isNotEmpty) {
+      imageProvider = NetworkImage(photoUrl);
+    }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -538,43 +642,95 @@ class _ProfilePageState extends State<ProfilePage> {
 
             children: [
               Container(
-                width: 92,
-                height: 92,
+                width: 100,
+                height: 100,
 
                 decoration: BoxDecoration(
-                  color: primary.withOpacity(0.10),
                   shape: BoxShape.circle,
 
                   border: Border.all(
-                    color: primary.withOpacity(0.15),
+                    color: primary.withOpacity(0.2),
                     width: 3,
                   ),
                 ),
 
-                child: Icon(
-                  Icons.person_rounded,
-                  size: 52,
-                  color: primary,
+                child: ClipOval(
+                  child: imageProvider != null
+                      ? Image(
+                          key: ValueKey(
+                            selectedImage?.path ?? photoUrl,
+                          ),
+
+                          image: imageProvider,
+
+                          width: 100,
+                          height: 100,
+
+                          fit: BoxFit.cover,
+
+                          errorBuilder: (
+                            context,
+                            error,
+                            stackTrace,
+                          ) {
+                            return Container(
+                              color: primary.withOpacity(0.10),
+
+                              child: Icon(
+                                Icons.person,
+                                size: 55,
+                                color: primary,
+                              ),
+                            );
+                          },
+                        )
+                      : Container(
+                          color: primary.withOpacity(0.10),
+
+                          child: Icon(
+                            Icons.person_rounded,
+                            size: 55,
+                            color: primary,
+                          ),
+                        ),
                 ),
               ),
 
-              Container(
-                width: 28,
-                height: 28,
+              // BOUTON PHOTO
 
-                decoration: BoxDecoration(
-                  color: primary,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white,
-                    width: 3,
+              GestureDetector(
+                onTap: _viewModel.isUploadingPhoto
+                    ? null
+                    : _changeProfilePhoto,
+
+                child: Container(
+                  width: 32,
+                  height: 32,
+
+                  decoration: BoxDecoration(
+                    color: primary,
+                    shape: BoxShape.circle,
+
+                    border: Border.all(
+                      color: Colors.white,
+                      width: 3,
+                    ),
                   ),
-                ),
 
-                child: const Icon(
-                  Icons.camera_alt_outlined,
-                  size: 13,
-                  color: Colors.white,
+                  child: _viewModel.isUploadingPhoto
+                      ? const Padding(
+                          padding: EdgeInsets.all(6),
+
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.camera_alt_outlined,
+                          size: 15,
+                          color: Colors.white,
+                        ),
                 ),
               ),
             ],
@@ -612,6 +768,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
             child: Row(
               mainAxisSize: MainAxisSize.min,
+
               children: [
                 Icon(
                   Icons.verified_outlined,
@@ -660,6 +817,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+
         children: [
           Container(
             width: 32,
@@ -754,6 +912,7 @@ class _ProfilePageState extends State<ProfilePage> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
+
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -825,6 +984,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+
               children: [
                 Text(
                   title,
@@ -863,6 +1023,7 @@ class _ProfilePageState extends State<ProfilePage> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
+
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -907,6 +1068,7 @@ class _ProfilePageState extends State<ProfilePage> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
+
         border: Border.all(
           color: Colors.grey.shade200,
         ),
@@ -982,6 +1144,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+
               children: [
                 Text(
                   title,
@@ -1039,9 +1202,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
           Navigator.pushAndRemoveUntil(
             context,
+
             MaterialPageRoute(
               builder: (context) => const LoginPage(),
             ),
+
             (route) => false,
           );
         },

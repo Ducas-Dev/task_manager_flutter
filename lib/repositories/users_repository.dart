@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'dart:io';
 
 import 'package:task_manager/services/api_service.dart';
 import 'package:task_manager/models/users.dart';
@@ -138,4 +139,13 @@ class UserRepository {
       rethrow;
     }
   }
+
+  // ===========================================================
+// MODIFIER PHOTO DE PROFIL
+// ===========================================================
+
+  Future<dynamic> updateProfilePhoto(File image) async {
+    return await ApiService.instance.uploadProfilePhoto(image);
+  }
+
 }

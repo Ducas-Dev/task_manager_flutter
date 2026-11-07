@@ -1,5 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:task_manager/models/users.dart';
 import 'package:task_manager/repositories/users_repository.dart';
@@ -47,6 +49,22 @@ class UserViewModel extends ChangeNotifier {
   bool _isProfileLoading = false;
 
   bool get isProfileLoading => _isProfileLoading;
+
+  // ===========================================================
+  // PHOTO DE PROFIL
+  // ===========================================================
+
+  final ImagePicker _imagePicker = ImagePicker();
+
+  File? _selectedImage;
+
+  File? get selectedImage => _selectedImage;
+
+  bool _isUploadingPhoto = false;
+
+  bool get isUploadingPhoto => _isUploadingPhoto;
+
+  String? get profileImageUrl => _currentUser?.photo;
 
   // ===========================================================
   // ERREURS
@@ -188,7 +206,6 @@ class UserViewModel extends ChangeNotifier {
         refreshToken: refreshToken,
       );
 
-      // Récupérer immédiatement le profil connecté.
       final profileLoaded = await loadProfile();
 
       if (!profileLoaded) {
@@ -196,7 +213,6 @@ class UserViewModel extends ChangeNotifier {
       }
 
       return true;
-
     } catch (e) {
       debugPrint('ERREUR CONNEXION : $e');
 
@@ -244,18 +260,125 @@ class UserViewModel extends ChangeNotifier {
       initializeProfile(user);
 
       return true;
-
     } catch (e) {
       debugPrint('ERREUR CHARGEMENT PROFIL : $e');
 
       _profileError = 'Impossible de récupérer votre profil.';
 
       return false;
-
     } finally {
       _isProfileLoading = false;
       notifyListeners();
     }
+  }
+
+  // ===========================================================
+  // SÉLECTIONNER UNE PHOTO DE PROFIL
+  // ===========================================================
+
+  Future<void> pickProfilePhoto() async {
+    try {
+      final XFile? image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 1200,
+        maxHeight: 1200,
+      );
+
+      if (image == null) return;
+
+      _selectedImage = File(image.path);
+
+      _profileError = null;
+
+      notifyListeners();
+    } catch (e) {
+      debugPrint('ERREUR SÉLECTION PHOTO : $e');
+
+      _profileError = 'Impossible de sélectionner la photo.';
+
+      notifyListeners();
+    }
+  }
+
+  // ===========================================================
+  // AJOUTER OU MODIFIER LA PHOTO DE PROFIL
+  // ===========================================================
+
+  Future<bool> updateProfilePhoto() async {
+  if (_selectedImage == null) {
+    _profileError = 'Veuillez sélectionner une photo.';
+    notifyListeners();
+    return false;
+  }
+
+  if (_isUploadingPhoto) return false;
+
+  if (_currentUser == null) {
+    _profileError = 'Aucun utilisateur connecté.';
+    notifyListeners();
+    return false;
+  }
+
+  _isUploadingPhoto = true;
+  _profileError = null;
+
+  notifyListeners();
+
+  try {
+    debugPrint('📸 Début modification photo...');
+
+    final result = await _repository.updateProfilePhoto(
+      _selectedImage!,
+    );
+
+    debugPrint('📩 Réponse API : $result');
+
+    String? photoUrl;
+
+    if (result is Map) {
+      photoUrl = result['photo_url']?.toString() ??
+          result['photo']?.toString();
+    }
+
+    // Mise à jour de l'utilisateur
+    _currentUser = _currentUser!.copyWith(
+      photo: photoUrl ?? _currentUser!.photo,
+    );
+
+    // On conserve la sélection si le serveur ne retourne
+    // pas encore l'URL de la photo.
+    _selectedImage = null;
+
+    debugPrint('✅ Modification photo terminée');
+
+    return true;
+
+  } catch (e, stackTrace) {
+    debugPrint('❌ ERREUR MODIFICATION PHOTO : $e');
+    debugPrint('📍 STACKTRACE : $stackTrace');
+
+    _profileError = e.toString();
+
+    return false;
+
+  } finally {
+    _isUploadingPhoto = false;
+    notifyListeners();
+  }
+}
+
+
+  // ===========================================================
+  // ANNULER LA SÉLECTION DE PHOTO
+  // ===========================================================
+
+  void cancelPhotoSelection() {
+    _selectedImage = null;
+
+    _profileError = null;
+
+    notifyListeners();
   }
 
   // ===========================================================
@@ -294,7 +417,9 @@ class UserViewModel extends ChangeNotifier {
 
     if (_currentUser == null) {
       _profileError = 'Aucun utilisateur connecté';
+
       notifyListeners();
+
       return false;
     }
 
@@ -311,7 +436,6 @@ class UserViewModel extends ChangeNotifier {
       final nom = nomController.text.trim();
       final prenom = prenomController.text.trim();
       final email = emailController.text.trim();
-      final password = passwordController.text.trim();
 
       await _repository.updateProfile(
         nom: nom,
@@ -319,15 +443,10 @@ class UserViewModel extends ChangeNotifier {
         email: email,
       );
 
-      // Mise à jour locale
-      final oldUser = _currentUser!;
-
-      final updatedUser = User(
+      final updatedUser = _currentUser!.copyWith(
         nom: nom,
         prenom: prenom,
-        username: oldUser.username,
         email: email,
-        password: '',
       );
 
       _currentUser = updatedUser;
@@ -335,16 +454,15 @@ class UserViewModel extends ChangeNotifier {
       initializeProfile(updatedUser);
 
       return true;
-
     } catch (e) {
-      print('ERREUR MODIFICATION PROFIL : $e');
+      debugPrint('ERREUR MODIFICATION PROFIL : $e');
 
       _profileError = 'Impossible de modifier votre profil.';
 
       return false;
-
     } finally {
       _isUpdatingProfile = false;
+
       notifyListeners();
     }
   }
@@ -371,6 +489,7 @@ class UserViewModel extends ChangeNotifier {
     await TokenStorage.clearTokens();
 
     _currentUser = null;
+    _selectedImage = null;
 
     resetForm();
   }
@@ -388,6 +507,7 @@ class UserViewModel extends ChangeNotifier {
     passwordConfirmController.clear();
 
     _currentUser = null;
+    _selectedImage = null;
 
     _errorMessage = null;
     _profileError = null;

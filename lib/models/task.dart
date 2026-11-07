@@ -20,7 +20,7 @@ class Task {
     return {
       'id': id,
       'title': title,
-      'content': description,
+      'description': description,
       'priority': priority,
       'color': color,
       'dueDate': dueDate?.toIso8601String(),

@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
+
 
 import 'package:http/http.dart' as http;
 import 'package:task_manager/models/task.dart';
 import 'package:task_manager/services/token_storage.dart';
+import 'package:task_manager/services/database_service.dart';
 
 class ApiService {
   static final ApiService instance = ApiService._internal();
@@ -134,7 +137,7 @@ class ApiService {
       );
 
     } catch (e) {
-      print('ERREUR API : $e');
+      //print('ERREUR API : $e');
       rethrow;
     }
   }
@@ -274,18 +277,23 @@ class ApiService {
   // ===========================================================
 
   Future<List<Task>> getTasks() async {
-    final result = await _request('GET', '/task');
+  final result = await _request('GET', '/task');
 
-    if (result is! List) {
-      throw Exception('La réponse de GET /task doit être une liste.');
-    }
-
-    return result.map((item) {
-      return _taskFromJson(
-        Map<String, dynamic>.from(item as Map),
-      );
-    }).toList();
+  if (result is! List) {
+    throw Exception('La réponse de GET /task doit être une liste.');
   }
+
+  final tasks = result.map((item) {
+    return _taskFromJson(
+      Map<String, dynamic>.from(item as Map),
+    );
+  }).toList();
+
+  await DatabaseService.instance.saveTasks(tasks);
+
+  return tasks;
+}
+
 
   Future<Task?> getTaskById(int id) async {
     final result = await _request('GET', '/task/$id');
@@ -377,4 +385,118 @@ class ApiService {
       'dueDate': task.dueDate?.toIso8601String(),
     };
   }
+
+  // ===========================================================
+// PHOTO DE PROFIL
+// ===========================================================
+
+Future<dynamic> uploadProfilePhoto(File image) async {
+  try {
+    print("📸 Début de l'upload de la photo");
+    print("📁 Chemin du fichier : ${image.path}");
+
+    final token = await TokenStorage.getAccessToken();
+
+    final request = http.MultipartRequest(
+      'PUT',
+      Uri.parse('$baseUrl/auths/profils'),
+    );
+
+    request.headers.addAll({
+      'Accept': 'application/json',
+      if (token != null && token.isNotEmpty)
+        'Authorization': 'Bearer $token',
+    });
+
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'photo',
+        image.path,
+      ),
+    );
+
+    print("🚀 Envoi de la requête...");
+
+    var streamedResponse = await request.send().timeout(requestTimeout);
+    var response = await http.Response.fromStream(streamedResponse);
+
+    print("📡 Code HTTP : ${response.statusCode}");
+    print("📩 Réponse serveur : ${response.body}");
+
+    // Gestion du token expiré
+    if (response.statusCode == 401) {
+      print("🔄 Token expiré, tentative de renouvellement...");
+
+      final refreshed = await refreshAccessToken();
+
+      if (!refreshed) {
+        await TokenStorage.clearTokens();
+
+        throw Exception(
+          'Session expirée. Veuillez vous reconnecter.',
+        );
+      }
+
+      // Nouvelle tentative
+      final retryRequest = http.MultipartRequest(
+        'PUT',
+        Uri.parse('$baseUrl/auths/profils'),
+      );
+
+      final newToken = await TokenStorage.getAccessToken();
+
+      retryRequest.headers.addAll({
+        'Accept': 'application/json',
+        if (newToken != null && newToken.isNotEmpty)
+          'Authorization': 'Bearer $newToken',
+      });
+
+      retryRequest.files.add(
+        await http.MultipartFile.fromPath('photo', image.path),
+      );
+
+      streamedResponse = await retryRequest.send().timeout(requestTimeout);
+      response = await http.Response.fromStream(streamedResponse);
+
+      print("📡 Nouvelle réponse HTTP : ${response.statusCode}");
+      print("📩 Nouvelle réponse serveur : ${response.body}");
+    }
+
+    // Succès
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      print("✅ Photo envoyée avec succès");
+
+      if (response.body.isEmpty) return null;
+
+      return jsonDecode(response.body);
+    }
+
+    // Extraction du message d'erreur
+    dynamic errorMessage = response.body;
+
+    try {
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is Map) {
+        errorMessage = decoded['message'] ??
+            decoded['error'] ??
+            decoded;
+      }
+    } catch (_) {}
+
+    print("❌ ERREUR UPLOAD PHOTO");
+    print("❌ Code HTTP : ${response.statusCode}");
+    print("❌ Message : $errorMessage");
+
+    throw Exception(
+      'Erreur HTTP ${response.statusCode} : $errorMessage',
+    );
+
+  } catch (e, stackTrace) {
+    print("❌ Exception upload photo : $e");
+    print("📍 StackTrace : $stackTrace");
+    rethrow;
+  }
+}
+
 }
