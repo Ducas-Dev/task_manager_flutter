@@ -1,6 +1,15 @@
-import 'package:flutter/material.dart'; import 'package:provider/provider.dart';
+import 'package:flutter/material.dart'; 
+import 'package:provider/provider.dart';
 
-import 'package:task_manager/models/task.dart'; import 'package:task_manager/utils/colors.dart'; import 'package:task_manager/utils/space.dart'; import 'package:task_manager/utils/text_component.dart'; import 'package:task_manager/views/add_task_page.dart'; import 'package:task_manager/views/edit_task_page.dart'; import 'package:task_manager/views/profil_page.dart'; import 'package:task_manager/views/task_details_page.dart'; import 'package:task_manager/viewmodel/task_viewmodel.dart';
+import 'package:task_manager/models/task.dart'; 
+import 'package:task_manager/utils/colors.dart'; 
+import 'package:task_manager/utils/space.dart'; 
+import 'package:task_manager/utils/text_component.dart'; 
+import 'package:task_manager/views/add_task_page.dart'; 
+import 'package:task_manager/views/edit_task_page.dart'; 
+import 'package:task_manager/views/profil_page.dart'; 
+import 'package:task_manager/views/task_details_page.dart'; 
+import 'package:task_manager/viewmodel/task_viewmodel.dart';
 
 class ListTaskPage extends StatefulWidget { const ListTaskPage({super.key});
 

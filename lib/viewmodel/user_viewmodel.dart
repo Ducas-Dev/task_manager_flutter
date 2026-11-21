@@ -8,6 +8,7 @@ import 'package:task_manager/repositories/users_repository.dart';
 import 'package:task_manager/services/token_storage.dart';
 
 class UserViewModel extends ChangeNotifier {
+
   final UserRepository _repository;
 
   UserViewModel({
@@ -18,11 +19,21 @@ class UserViewModel extends ChangeNotifier {
   // CONTROLLERS
   // ===========================================================
 
-  final TextEditingController nomController = TextEditingController();
-  final TextEditingController prenomController = TextEditingController();
-  final TextEditingController usernameController = TextEditingController();
-  final TextEditingController emailController = TextEditingController();
-  final TextEditingController passwordController = TextEditingController();
+  final TextEditingController nomController =
+      TextEditingController();
+
+  final TextEditingController prenomController =
+      TextEditingController();
+
+  final TextEditingController usernameController =
+      TextEditingController();
+
+  final TextEditingController emailController =
+      TextEditingController();
+
+  final TextEditingController passwordController =
+      TextEditingController();
+
   final TextEditingController passwordConfirmController =
       TextEditingController();
 
@@ -35,7 +46,21 @@ class UserViewModel extends ChangeNotifier {
   User? get currentUser => _currentUser;
 
   // ===========================================================
-  // ÉTATS DE CHARGEMENT
+  // AUTHENTIFICATION
+  // ===========================================================
+
+  bool _isAuthenticated = false;
+
+  bool get isAuthenticated => _isAuthenticated;
+
+  bool _isInitializing = true;
+
+  bool get isInitializing => _isInitializing;
+
+  Future<void>? _restoreSessionFuture;
+
+  // ===========================================================
+  // CHARGEMENT
   // ===========================================================
 
   bool _isLoading = false;
@@ -83,6 +108,7 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
 
   Future<bool> register() async {
+
     if (_isLoading) return false;
 
     _errorMessage = null;
@@ -127,13 +153,15 @@ class UserViewModel extends ChangeNotifier {
     }
 
     if (passwordConfirm.isEmpty) {
-      _errorMessage = 'La confirmation du mot de passe est obligatoire';
+      _errorMessage =
+          'La confirmation du mot de passe est obligatoire';
       notifyListeners();
       return false;
     }
 
     if (password != passwordConfirm) {
-      _errorMessage = 'Les mots de passe ne correspondent pas';
+      _errorMessage =
+          'Les mots de passe ne correspondent pas';
       notifyListeners();
       return false;
     }
@@ -142,6 +170,7 @@ class UserViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+
       final user = User(
         nom: nom,
         prenom: prenom,
@@ -153,13 +182,17 @@ class UserViewModel extends ChangeNotifier {
       await _repository.insert(user);
 
       return true;
+
     } catch (e) {
+
       debugPrint('ERREUR INSCRIPTION : $e');
 
       _errorMessage = e.toString();
 
       return false;
+
     } finally {
+
       _isLoading = false;
       notifyListeners();
     }
@@ -170,6 +203,7 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
 
   Future<bool> login() async {
+
     if (_isLoading) return false;
 
     _isLoading = true;
@@ -178,6 +212,7 @@ class UserViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+
       final username = usernameController.text.trim();
       final password = passwordController.text;
 
@@ -201,26 +236,122 @@ class UserViewModel extends ChangeNotifier {
         throw Exception('Tokens manquants ou invalides');
       }
 
+      // Sauvegarder les tokens.
+
       await TokenStorage.saveTokens(
         accessToken: accessToken,
         refreshToken: refreshToken,
       );
 
+      // Charger le profil.
+
       final profileLoaded = await loadProfile();
 
       if (!profileLoaded) {
-        debugPrint('Connexion réussie, mais profil non récupéré.');
+        throw Exception(
+          'Impossible de récupérer le profil utilisateur.',
+        );
       }
 
+      _isAuthenticated = true;
+
       return true;
+
     } catch (e) {
+
       debugPrint('ERREUR CONNEXION : $e');
 
-      _errorMessage = 'Nom d’utilisateur ou mot de passe incorrect';
+      _errorMessage = e.toString();
+
+      await TokenStorage.clearTokens();
+
+      _isAuthenticated = false;
+      _currentUser = null;
 
       return false;
+
     } finally {
+
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ===========================================================
+  // RESTAURATION DE SESSION
+  // ===========================================================
+
+  Future<void> restoreSession() async {
+
+    // Éviter plusieurs appels simultanés.
+
+    if (_restoreSessionFuture != null) {
+      return _restoreSessionFuture!;
+    }
+
+    if (!_isInitializing) return;
+
+    _restoreSessionFuture = _performSessionRestore();
+
+    try {
+
+      await _restoreSessionFuture;
+
+    } finally {
+
+      _restoreSessionFuture = null;
+    }
+  }
+
+  Future<void> _performSessionRestore() async {
+
+    try {
+
+      final accessToken =
+          await TokenStorage.getAccessToken();
+
+      final refreshToken =
+          await TokenStorage.getRefreshToken();
+
+      // Vérifier la présence des tokens.
+
+      if (accessToken == null ||
+          accessToken.isEmpty ||
+          refreshToken == null ||
+          refreshToken.isEmpty) {
+
+        await TokenStorage.clearTokens();
+
+        _isAuthenticated = false;
+
+        return;
+      }
+
+      // Vérifier la session auprès du serveur.
+
+      final profileLoaded = await loadProfile();
+
+      if (profileLoaded) {
+
+        _isAuthenticated = true;
+
+      } else {
+
+        _isAuthenticated = false;
+
+        await TokenStorage.clearTokens();
+      }
+
+    } catch (e) {
+
+      debugPrint('ERREUR RESTAURATION SESSION : $e');
+
+      _isAuthenticated = false;
+
+    } finally {
+
+      _isInitializing = false;
+
       notifyListeners();
     }
   }
@@ -230,6 +361,7 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
 
   void initializeProfile(User user) {
+
     _currentUser = user;
 
     nomController.text = user.nom;
@@ -243,10 +375,11 @@ class UserViewModel extends ChangeNotifier {
   }
 
   // ===========================================================
-  // RÉCUPÉRER LE PROFIL DEPUIS L'API
+  // RÉCUPÉRER LE PROFIL
   // ===========================================================
 
   Future<bool> loadProfile() async {
+
     if (_isProfileLoading) return false;
 
     _isProfileLoading = true;
@@ -255,29 +388,38 @@ class UserViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+
       final user = await _repository.getCurrentUser();
 
       initializeProfile(user);
 
       return true;
+
     } catch (e) {
+
       debugPrint('ERREUR CHARGEMENT PROFIL : $e');
 
-      _profileError = 'Impossible de récupérer votre profil.';
+      _profileError =
+          'Impossible de récupérer votre profil.';
 
       return false;
+
     } finally {
+
       _isProfileLoading = false;
+
       notifyListeners();
     }
   }
 
   // ===========================================================
-  // SÉLECTIONNER UNE PHOTO DE PROFIL
+  // SÉLECTIONNER UNE PHOTO
   // ===========================================================
 
   Future<void> pickProfilePhoto() async {
+
     try {
+
       final XFile? image = await _imagePicker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 80,
@@ -292,81 +434,91 @@ class UserViewModel extends ChangeNotifier {
       _profileError = null;
 
       notifyListeners();
+
     } catch (e) {
+
       debugPrint('ERREUR SÉLECTION PHOTO : $e');
 
-      _profileError = 'Impossible de sélectionner la photo.';
+      _profileError =
+          'Impossible de sélectionner la photo.';
 
       notifyListeners();
     }
   }
 
   // ===========================================================
-  // AJOUTER OU MODIFIER LA PHOTO DE PROFIL
+  // MODIFIER LA PHOTO
   // ===========================================================
 
   Future<bool> updateProfilePhoto() async {
-  if (_selectedImage == null) {
-    _profileError = 'Veuillez sélectionner une photo.';
-    notifyListeners();
-    return false;
-  }
 
-  if (_isUploadingPhoto) return false;
+    if (_selectedImage == null) {
 
-  if (_currentUser == null) {
-    _profileError = 'Aucun utilisateur connecté.';
-    notifyListeners();
-    return false;
-  }
+      _profileError = 'Veuillez sélectionner une photo.';
 
-  _isUploadingPhoto = true;
-  _profileError = null;
+      notifyListeners();
 
-  notifyListeners();
-
-  try {
-
-    final result = await _repository.updateProfilePhoto(
-      _selectedImage!,
-    );
-
-    String? photoUrl;
-
-    if (result is Map) {
-      photoUrl = result['photo_url']?.toString() ??
-          result['photo']?.toString();
+      return false;
     }
 
-    // Mise à jour de l'utilisateur
-    _currentUser = _currentUser!.copyWith(
-      photo: photoUrl ?? _currentUser!.photo,
-    );
+    if (_isUploadingPhoto) return false;
 
-    _selectedImage = null;
+    if (_currentUser == null) {
 
-    return true;
+      _profileError = 'Aucun utilisateur connecté.';
 
-  } catch (e, stackTrace) {
-    debugPrint('❌ ERREUR MODIFICATION PHOTO : $e');
-    debugPrint('📍 STACKTRACE : $stackTrace');
+      notifyListeners();
 
-    _profileError = e.toString();
+      return false;
+    }
 
-    return false;
+    _isUploadingPhoto = true;
+    _profileError = null;
 
-  } finally {
-    _isUploadingPhoto = false;
     notifyListeners();
-  }
-}
 
+    try {
+
+      final result = await _repository.updateProfilePhoto(
+        _selectedImage!,
+      );
+
+      String? photoUrl;
+
+      if (result is Map) {
+
+        photoUrl = result['photo_url']?.toString() ??
+            result['photo']?.toString();
+      }
+
+      _currentUser = _currentUser!.copyWith(
+        photo: photoUrl ?? _currentUser!.photo,
+      );
+
+      _selectedImage = null;
+
+      return true;
+
+    } catch (e) {
+
+      _profileError = e.toString();
+
+      return false;
+
+    } finally {
+
+      _isUploadingPhoto = false;
+
+      notifyListeners();
+    }
+  }
 
   // ===========================================================
-  // ANNULER LA SÉLECTION DE PHOTO
+  // ANNULER SÉLECTION PHOTO
   // ===========================================================
 
   void cancelPhotoSelection() {
+
     _selectedImage = null;
 
     _profileError = null;
@@ -375,10 +527,11 @@ class UserViewModel extends ChangeNotifier {
   }
 
   // ===========================================================
-  // VALIDATION DU PROFIL
+  // VALIDATION PROFIL
   // ===========================================================
 
   bool validateProfile() {
+
     _profileError = null;
 
     final nom = nomController.text.trim();
@@ -386,13 +539,20 @@ class UserViewModel extends ChangeNotifier {
     final email = emailController.text.trim();
 
     if (nom.isEmpty) {
+
       _profileError = 'Le nom est obligatoire';
+
     } else if (prenom.isEmpty) {
+
       _profileError = 'Le prénom est obligatoire';
+
     } else if (email.isEmpty) {
+
       _profileError = 'L’adresse email est obligatoire';
+
     } else if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
         .hasMatch(email)) {
+
       _profileError = 'Adresse email invalide';
     }
 
@@ -406,9 +566,11 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
 
   Future<bool> updateProfile() async {
+
     if (_isUpdatingProfile) return false;
 
     if (_currentUser == null) {
+
       _profileError = 'Aucun utilisateur connecté';
 
       notifyListeners();
@@ -416,9 +578,7 @@ class UserViewModel extends ChangeNotifier {
       return false;
     }
 
-    if (!validateProfile()) {
-      return false;
-    }
+    if (!validateProfile()) return false;
 
     _isUpdatingProfile = true;
     _profileError = null;
@@ -426,6 +586,7 @@ class UserViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+
       final nom = nomController.text.trim();
       final prenom = prenomController.text.trim();
       final email = emailController.text.trim();
@@ -442,18 +603,21 @@ class UserViewModel extends ChangeNotifier {
         email: email,
       );
 
-      _currentUser = updatedUser;
-
       initializeProfile(updatedUser);
 
       return true;
+
     } catch (e) {
+
       debugPrint('ERREUR MODIFICATION PROFIL : $e');
 
-      _profileError = 'Impossible de modifier votre profil.';
+      _profileError =
+          'Impossible de modifier votre profil.';
 
       return false;
+
     } finally {
+
       _isUpdatingProfile = false;
 
       notifyListeners();
@@ -461,10 +625,11 @@ class UserViewModel extends ChangeNotifier {
   }
 
   // ===========================================================
-  // ANNULER MODIFICATION
+  // ANNULER MODIFICATION PROFIL
   // ===========================================================
 
   void cancelProfileUpdate() {
+
     if (_currentUser != null) {
       initializeProfile(_currentUser!);
     }
@@ -479,12 +644,29 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
 
   Future<void> logout() async {
-    await TokenStorage.clearTokens();
 
-    _currentUser = null;
-    _selectedImage = null;
+    try {
 
-    resetForm();
+      await TokenStorage.clearTokens();
+
+    } catch (e) {
+
+      debugPrint('ERREUR DÉCONNEXION : $e');
+
+    } finally {
+
+      _isAuthenticated = false;
+
+      _currentUser = null;
+
+      _selectedImage = null;
+
+      _errorMessage = null;
+
+      _profileError = null;
+
+      resetForm();
+    }
   }
 
   // ===========================================================
@@ -492,17 +674,25 @@ class UserViewModel extends ChangeNotifier {
   // ===========================================================
 
   void resetForm() {
+
     nomController.clear();
+
     prenomController.clear();
+
     usernameController.clear();
+
     emailController.clear();
+
     passwordController.clear();
+
     passwordConfirmController.clear();
 
     _currentUser = null;
+
     _selectedImage = null;
 
     _errorMessage = null;
+
     _profileError = null;
 
     notifyListeners();
@@ -514,11 +704,17 @@ class UserViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+
     nomController.dispose();
+
     prenomController.dispose();
+
     usernameController.dispose();
+
     emailController.dispose();
+
     passwordController.dispose();
+
     passwordConfirmController.dispose();
 
     super.dispose();

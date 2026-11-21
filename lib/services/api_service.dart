@@ -68,6 +68,13 @@ class ApiService {
             body: jsonEncode(body),
           ).timeout(requestTimeout);
 
+        case 'PATCH':
+        return http.patch(
+          uri,
+          headers: headers,
+          body: jsonEncode(body),
+        ).timeout(requestTimeout);
+
         case 'DELETE':
           return http.delete(
             uri,
@@ -334,24 +341,48 @@ class ApiService {
   }
 
   Future<Task?> updateTask(Task task) async {
-    if (task.id == null) {
-      throw ArgumentError('Impossible de modifier une tâche sans identifiant.');
-    }
+
+  if (task.id == null) {
+    throw ArgumentError(
+      'Impossible de modifier une tâche sans identifiant.',
+    );
+  }
+
+  try {
 
     final result = await _request(
-      'PUT',
+      'PATCH',
       '/task/${task.id}',
-      body: _taskBody(task),
+      body: {
+        'title': task.title,
+        'content': task.description,
+        'priority': task.priority,
+        'color': task.color,
+        'dueDate': task.dueDate?.toIso8601String(),
+      },
     );
 
-    if (result == null) return null;
-
-    if (result is! Map) {
-      throw Exception('Réponse invalide lors de la modification de la tâche.');
+    if (result == null) {
+      return null;
     }
 
-    return _taskFromJson(Map<String, dynamic>.from(result));
+    if (result is! Map) {
+      throw Exception(
+        'Réponse invalide lors de la modification de la tâche.',
+      );
+    }
+
+    return _taskFromJson(
+      Map<String, dynamic>.from(result),
+    );
+
+  } catch (e) {
+
+    print('ERREUR MODIFICATION TÂCHE : $e');
+
+    rethrow;
   }
+}
 
   Future<dynamic> deleteTask(int id) async {
     return _request('DELETE', '/task/$id');

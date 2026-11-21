@@ -1,30 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:task_manager/utils/routeur.dart';
-import 'package:task_manager/views/splash.dart';
+import 'package:task_manager/viewmodel/user_viewmodel.dart';
 import 'package:task_manager/viewmodel/task_viewmodel.dart';
+import 'package:task_manager/views/splash.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => TaskViewModel(),
-      child: const TechFix(),
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (_) => UserViewModel(),
+        ),
+
+        ChangeNotifierProvider(
+          create: (_) => TaskViewModel(),
+        ),
+      ],
+      child: const MyApp(),
     ),
   );
 }
 
-class TechFix extends StatelessWidget {
-  const TechFix({super.key});
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      initialRoute: Routeur.routeInitiale,
-      home: const Scaffold(
-        body: Splash(),
-      ),
+      title: 'Task Manager',
+      home: const Splash(),
     );
   }
 }
